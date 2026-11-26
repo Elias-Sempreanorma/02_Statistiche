@@ -67,9 +67,8 @@ genera_pdf_verifica <- function(file, segnalazione, verifica) {
                    family="Helvetica",encoding="ISOLatin1.enc",
                    useDingbats=FALSE,bg="white")
   }
-  on.exit(grDevices::dev.off(),add=TRUE)
   opar <- graphics::par(no.readonly=TRUE)
-  on.exit(graphics::par(opar),add=TRUE)
+  on.exit({graphics::par(opar); grDevices::dev.off()},add=TRUE)
   graphics::par(mar=c(0,0,0,0),xaxs="i",yaxs="i",bty="n")
 
   # Coordinate in millimetri sul foglio A4 (210 x 297).
