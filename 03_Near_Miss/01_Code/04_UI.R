@@ -272,6 +272,10 @@ finestra_modulo <- function(a,ultima=NULL) {
     ),
     footer=shiny::div(
       shiny::actionButton("chiudi_modulo","Chiudi"),
+      if(!is.null(ultima) && nrow(ultima)==1L &&
+         !is.na(ultima$revisione[[1]]) && as.integer(ultima$revisione[[1]])>0L)
+        shiny::downloadButton("esporta_pdf","Esporta PDF · ultima revisione",
+          class="btn-default"),
       shiny::actionButton("indietro_modulo","Indietro"),
       shiny::conditionalPanel("input.passo_modulo !== 'riepilogo'",
         shiny::actionButton("avanti_modulo","Continua",class="btn-primary")),
