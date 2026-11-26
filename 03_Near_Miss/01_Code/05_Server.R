@@ -376,6 +376,33 @@ server <- function(input, output, session) {
       shiny::strong(paste0(k,": ")),if(nzchar(elenco[[k]])) elenco[[k]] else "Non applicabile")))
   })
 
+  # Il file nasce esclusivamente dall'ultima revisione salvata nel DB,
+  # mai dai campi ancora modificabili nel browser. Nessuna scrittura.
+  dati_pdf <- function() {
+    shiny::req(utente(), selezionata(), con)
+    id <- as.character(selezionata()$alert_id[[1]])
+    a <- leggi_segnalazione(con,id,utente()$coupon)
+    p <- ultima_verifica(con,id)
+    if(is.null(p) || is.na(p$revisione[[1]]) ||
+       as.integer(p$revisione[[1]]) <= 0L)
+      stop("La segnalazione non ha verifiche registrate.")
+    list(segnalazione=a, verifica=p)
+  }
+  output$esporta_pdf <- shiny::downloadHandler(
+    filename=function() {
+      r <- dati_pdf()
+      id_sicuro <- gsub("[^A-Za-z0-9_-]","_",
+                        as.character(r$segnalazione$alert_id[[1]]))
+      paste0("5SAN_Verifica_",id_sicuro,"_rev",
+             as.integer(r$verifica$revisione[[1]]),".pdf")
+    },
+    content=function(file) {
+      r <- dati_pdf()
+      genera_pdf_verifica(file,r$segnalazione,r$verifica)
+    },
+    contentType="application/pdf"
+  )
+
   shiny::observeEvent(input$invia,{
     req(utente(),selezionata(),con)
     tryCatch({
@@ -393,7 +420,9 @@ server <- function(input, output, session) {
       shiny::showModal(shiny::modalDialog(
         title="Verifica registrata",
         paste("Modulo salvato. Revisione",risultato$revisione[[1]],
-              "· Registrazione",risultato$id[[1]]),easyClose=TRUE))
+              "· Registrazione",risultato$id[[1]]),
+        shiny::downloadButton("esporta_pdf","Esporta PDF · ultima revisione"),
+        easyClose=TRUE))
     },error=function(e) messaggio_errore(conditionMessage(e)))
   })
 }
