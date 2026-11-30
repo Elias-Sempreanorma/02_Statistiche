@@ -136,6 +136,7 @@ elenco_segnalazioni <- function(con, coupon, date) {
       ORDER BY revisione DESC LIMIT 1
     ) v ON TRUE
     WHERE a.coupon = $1
+      AND a.alert_type IS DISTINCT FROM 'gateway_disconnection'
       AND (a.period_end AT TIME ZONE 'Europe/Rome')::date >= $2::date
       AND (a.period_start AT TIME ZONE 'Europe/Rome')::date <= $3::date
     ORDER BY a.period_start DESC, a.alert_id DESC
