@@ -70,6 +70,22 @@
     access$coupon
   })
   
+  # Applica il periodo automatico alla prima apertura e al cambio macchina.
+  # Aspetta che il filtro sia presente anche nella UI web, generata dopo l'accesso.
+  ultimo_coupon_periodo <- NULL
+  observe({
+    coupon_corrente <- macchina_attiva()
+    req(length(input$date) == 2L)
+    if (identical(coupon_corrente, ultimo_coupon_periodo)) return()
+
+    ultimo_coupon_periodo <<- coupon_corrente
+    periodo <- periodi_predefiniti_macchine |>
+      filter(coupon == coupon_corrente)
+    if (nrow(periodo) == 0L) return()
+
+    updateDateRangeInput(session, "date", start = periodo$inizio, end = periodo$fine)
+  })
+
   # Download dei DOCX presenti in 00_Data/03_Documenti.
   if (length(documenti_files) > 0) {
     for (i in seq_along(documenti_files)) {

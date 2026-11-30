@@ -237,7 +237,19 @@ nota_redistribuzione <- paste0(
   "<br/>Accumulo classificato come anomalo nell’ora. ",
   "La distribuzione temporale è stimata.")
 
+inizio_periodo_predefinito <- function(primo_giorno, ultimo_giorno) {
+  # Lascia il primo giorno nello storico se esiste almeno un'altra data.
+  pmax(ultimo_giorno - 27L, primo_giorno + as.integer(primo_giorno < ultimo_giorno))
+}
+
 data_min <- min(dati$day, na.rm = TRUE)
 data_max <- max(dati$day, na.rm = TRUE)
-data_start_default <- max(data_min, data_max - 27)
+data_start_default <- inizio_periodo_predefinito(data_min, data_max)
+
+periodi_predefiniti_macchine <- dati |>
+  ungroup() |>
+  filter(!is.na(day)) |>
+  group_by(coupon) |>
+  summarise(primo_giorno = min(day), fine = max(day), .groups = "drop") |>
+  transmute(coupon, inizio = inizio_periodo_predefinito(primo_giorno, fine), fine)
 
