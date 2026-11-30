@@ -17,7 +17,8 @@ immagini_macchine <- data.frame(
     "LIN-SEMP-6943-2521-9960-7175-136",
     "LIN-SEMP-3357-9670-4875-9907-093",
     "LIN-SEMP-3167-2891-4825-4255-052",
-    "LIN-SEMP-0831-2914-0355-6989-227"
+    "LIN-SEMP-0831-2914-0355-6989-227",
+    "PRE-SEMP-7228-2764-5143-0240-054"
   ),
   file_name = c(
     "Giacomini_G1_A3020.png",
@@ -31,7 +32,8 @@ immagini_macchine <- data.frame(
     "Zorzetto_Trafila_2.png",
     "Giacomini_G3_ST21.png",
     "Calpeda_Linea_L4.png",
-    "Zorzetto_Trafila_3.png"
+    "Zorzetto_Trafila_3.png",
+    "Data_Rasatrice_0922.png"
   ),
   stringsAsFactors = FALSE
 )
@@ -177,6 +179,12 @@ mappa_sensori <- bind_rows(
     ),
     x = c(80, 289, 609, 923, 272, 473, 173, 428, 326, 286, 150, 161, 512, 385, 932),
     y = c(17, 70, 64, 131, 148, 150, 230, 152, 115, 100, 21, 177, 148, 148, 119)
+  ),
+  data.frame(
+    coupon = "PRE-SEMP-7228-2764-5143-0240-054", image_width = 877, image_height = 645,
+    cds_name = c("MB1", "FCM1", "FCM2", "FCM3", "FCM4", "FCM5", "FCM6"),
+    x = c(556, 266, 274, 359, 436, 511, 596),
+    y = c(259, 433, 525, 500, 469, 441, 409)
   )
 ) |>
   mutate(
