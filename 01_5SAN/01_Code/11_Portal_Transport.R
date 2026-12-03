@@ -28,8 +28,12 @@ prepara_prodotti_portale <- function(con, coupon=NULL) {
       AND a.alert_type <> 'gateway_disconnection'
     ORDER BY a.coupon, a.period_start, a.alert_id
   ")
-  all_coupons <- if(is.null(coupon)) unique(as.character(ris$coupon))
-    else unique(as.character(coupon))
+  all_coupons <- if(is.null(coupon)) {
+    anagrafe <- DBI::dbGetQuery(con, "
+      SELECT DISTINCT coupon FROM public.progetti_componenti_b10d_san
+      WHERE coupon IS NOT NULL AND BTRIM(coupon) <> ''")$coupon
+    unique(c(as.character(anagrafe),as.character(ris$coupon)))
+  } else unique(as.character(coupon))
   all_coupons <- sort(all_coupons[!is.na(all_coupons) & nzchar(trimws(all_coupons))])
   lapply(all_coupons,function(c) {
     idx <- which(ris$coupon == c)
