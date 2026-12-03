@@ -226,13 +226,56 @@
   
   # Costruisce solo il ggplot (senza girafe), usato sia dal
   # grafico principale sia dal modal
+  # Asse X unico, senza facet: le coordinate delle barre, delle etichette
+  # e delle fasce di periodo sono calcolate insieme, una sola volta.
+  layout_barre_manovre <- reactive({
+    base <- dati_manovre_visualizzati()
+    barre <- base |>
+      filter(attivazioni != 0) |>
+      arrange(periodo, etichetta_completa)
+
+    periodi <- base |>
+      distinct(periodo, periodo_label) |>
+      arrange(periodo) |>
+      left_join(barre |> count(periodo, name = "n_barre"), by = "periodo") |>
+      left_join(
+        periodi_manovre_redistribuiti() |>
+          distinct(periodo) |>
+          mutate(giallo = TRUE),
+        by = "periodo"
+      ) |>
+      mutate(
+        n_barre = coalesce(n_barre, 0L),
+        giallo = coalesce(giallo, FALSE),
+        n_slot = pmax(n_barre, 2L),
+        xmin = cumsum(n_slot + 1L) - n_slot - 0.5,
+        xmax = xmin + n_slot,
+        centro = (xmin + xmax) / 2
+      )
+
+    barre <- barre |>
+      left_join(
+        periodi |> select(periodo, xmin, xmax, n_slot, n_barre),
+        by = "periodo"
+      ) |>
+      group_by(periodo) |>
+      mutate(x = xmin + (n_slot - n_barre) / 2 + row_number() - 0.5) |>
+      ungroup() |>
+      arrange(x)
+
+    list(barre = barre, periodi = periodi)
+  })
+
+  larghezza_barre_manovre <- function(w_px) {
+    periodi <- layout_barre_manovre()$periodi
+    max(w_px, 180 + 22 * sum(periodi$n_slot + 1L))
+  }
+
   render_activation_bar_gg <- function() {
-    # Stessi dati redistribuiti e stessi periodi gialli del grafico temporale.
-    # X discreta: un posto per ogni componente del periodo, senza coordinate
-    # numeriche globali che possono schiacciare o sovrapporre le barre.
-    grafico <- dati_manovre_visualizzati() |>
-      filter(attivazioni != 0)
-    periodi_gialli <- periodi_manovre_redistribuiti()
+    layout <- layout_barre_manovre()
+    grafico <- layout$barre
+    periodi <- layout$periodi
+    periodi_gialli <- periodi |> filter(giallo)
 
     validate(
       need(nrow(grafico) > 0, "Nessuna manovra diversa da zero nel periodo selezionato")
@@ -254,39 +297,44 @@
         )
       )
 
-    ggplot(
-      grafico,
-      aes(x = etichetta_completa, y = attivazioni, fill = etichetta_completa)
-    ) +
+    ggplot(grafico, aes(x = x, y = attivazioni, fill = etichetta_completa)) +
       geom_rect(
         data = periodi_gialli,
         aes(
-          xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf,
+          xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf,
           alpha = "Interruzione: origine e redistribuzione delle manovre"
         ),
         inherit.aes = FALSE,
         fill = "#EBBD55",
-        show.legend = TRUE
+        show.legend = c(alpha = TRUE)
       ) +
       legenda_redistribuzione() +
-      # Un solo livello di barre: nessuna sovrapposizione trasparente.
+      geom_vline(
+        data = periodi[-1L, , drop = FALSE],
+        aes(xintercept = xmin - 0.5),
+        inherit.aes = FALSE,
+        colour = "#D4D9DD",
+        linewidth = 0.45
+      ) +
       geom_col_interactive(
         aes(
           tooltip = tooltip_barra,
-          data_id = paste(etichetta_completa, periodo_label, sep = "__")
+          data_id = paste(etichetta_completa, as.numeric(periodo), sep = "__")
         ),
         width = 0.74,
-        show.legend = FALSE
+        position = "identity",
+        show.legend = c(fill = TRUE)
       ) +
-      scale_x_discrete(
-        labels = function(x) sub(" - .*", "", x),
-        expand = expansion(add = 0.35)
-      ) +
-      facet_grid(
-        cols = vars(periodo_label),
-        scales = "free_x",
-        space = "free_x",
-        switch = "x"
+      scale_x_continuous(
+        limits = c(min(periodi$xmin), max(periodi$xmax)),
+        breaks = grafico$x,
+        labels = as.character(grafico$cds_name),
+        expand = expansion(add = 0.35),
+        sec.axis = dup_axis(
+          breaks = periodi$centro,
+          labels = as.character(periodi$periodo_label),
+          name = NULL
+        )
       ) +
       scala_y_manovre_visualizzate(grafico$attivazioni) +
       scale_fill_manual(values = palette_sensori, name = "Componente") +
@@ -298,10 +346,10 @@
       tema_san(base_size = 13) +
       theme(
         panel.grid.major.x = element_blank(),
-        panel.spacing.x = grid::unit(2, "pt"),
-        strip.placement = "outside",
-        strip.background = element_blank(),
-        axis.text.x = element_text(size = 11, angle = 90, vjust = 0.5, hjust = 1),
+        axis.text.x.bottom = element_text(size = 11, angle = 90, vjust = 0.5, hjust = 1),
+        axis.text.x.top = element_text(size = 10, colour = SAN_BLUE, face = "bold",
+          angle = 0, hjust = 0.5),
+        axis.ticks.x.top = element_blank(),
         axis.text.y = element_text(size = 13),
         plot.title = element_blank(),
         legend.position = "bottom",
@@ -523,27 +571,8 @@
     w_px <- if (!is.null(input$modal_px_width) && input$modal_px_width > 0)
       input$modal_px_width else 1100
     
-    grafico <- dati_manovre_visualizzati()
-    n_periodi <- dplyr::n_distinct(grafico$periodo_label)
-    n_sensori <- dplyr::n_distinct(grafico$etichetta_completa)
-    n_barre <- grafico |>
-      filter(attivazioni != 0) |>
-      count(periodo_label, etichetta_completa) |>
-      nrow()
+    plot_px <- larghezza_barre_manovre(w_px)
 
-    granularita <- filtri_attivazioni_modal()$granularita
-    # Spazio proporzionato alle barre realmente disegnate, non un tetto
-    # fisso a 2x il modal: circa 20 px per componente, piu' un margine
-    # per ciascun periodo. Evita sia 2 etichette nello stesso spazio,
-    # sia l'eccesso di larghezza della prima versione.
-    plot_px <- if (identical(granularita, "Ora")) {
-      max(w_px, n_periodi * 50 + n_barre * 20 + 160)
-    } else if (identical(granularita, "Giorno")) {
-      max(w_px, n_periodi * 42 + n_barre * 20 + 160)
-    } else {
-      max(w_px, n_periodi * 52 + n_barre * 20 + 160)
-    }
-    
     div(
       class = "activation-scroll-inner",
       style = paste0(
@@ -591,27 +620,8 @@
     w_px <- if (!is.null(input$modal_px_width) && input$modal_px_width > 0)
       input$modal_px_width else 1100
     
-    grafico <- dati_manovre_visualizzati()
-    n_periodi <- dplyr::n_distinct(grafico$periodo_label)
-    n_sensori <- dplyr::n_distinct(grafico$etichetta_completa)
-    n_barre <- grafico |>
-      filter(attivazioni != 0) |>
-      count(periodo_label, etichetta_completa) |>
-      nrow()
+    plot_px <- larghezza_barre_manovre(w_px)
 
-    granularita <- filtri_attivazioni_modal()$granularita
-    # Spazio proporzionato alle barre realmente disegnate, non un tetto
-    # fisso a 2x il modal: circa 20 px per componente, piu' un margine
-    # per ciascun periodo. Evita sia 2 etichette nello stesso spazio,
-    # sia l'eccesso di larghezza della prima versione.
-    plot_px <- if (identical(granularita, "Ora")) {
-      max(w_px, n_periodi * 50 + n_barre * 20 + 160)
-    } else if (identical(granularita, "Giorno")) {
-      max(w_px, n_periodi * 42 + n_barre * 20 + 160)
-    } else {
-      max(w_px, n_periodi * 52 + n_barre * 20 + 160)
-    }
-    
     girafe(
       ggobj      = render_activation_bar_gg(),
       width_svg  = plot_px / 72,
