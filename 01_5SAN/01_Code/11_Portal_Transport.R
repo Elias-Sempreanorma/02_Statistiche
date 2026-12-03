@@ -85,8 +85,18 @@ invia_prodotti_portale <- function(prodotti) {
     notfound <- as.character(json$notfound)
     updated <- as.character(json$updated)
     inviati <- vapply(batch,function(p) as.character(p$coupon),character(1))
-    if(length(setdiff(inviati,c(updated,notfound))))
+    if(length(setdiff(inviati,c(updated,notfound)))) {
+      # Diagnostica limitata alla struttura: mai mostrare psecret o il body.
+      classi <- function(x) if(is.null(x)) "NULL" else paste(class(x),collapse="/")
+      message("Diagnostica API: HTTP=",response$status_code,
+        "; status=",json$status,
+        "; campi=",paste(names(json),collapse=","),
+        "; updated=",classi(json$updated),"/",length(json$updated),
+        "; notfound=",classi(json$notfound),"/",length(json$notfound),
+        "; sotto-campi updated=",paste(names(json$updated),collapse=","),
+        "; sotto-campi notfound=",paste(names(json$notfound),collapse=","))
       stop("Risposta API incompleta: coupon senza esito.")
+    }
     if(length(notfound)) warning("Coupon non trovati dal portale: ",
        paste(notfound,collapse=", "),call.=FALSE)
     message("Portale: batch ",start,"-",start+length(batch)-1L,
