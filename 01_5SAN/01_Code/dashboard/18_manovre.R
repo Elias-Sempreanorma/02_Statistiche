@@ -197,6 +197,21 @@
   }) |>
     bindCache(filtri_attivazioni_modal())
   
+  # Base unica per entrambi i grafici: gli zeri restano disponibili per
+  # la curva e per segnalare anche l'ora di origine della redistribuzione.
+  # I conteggi derivano dalla sola copia grafica, senza cambiare l'ETL.
+  dati_manovre_visualizzati <- reactive({
+    dati_grafico_modal() |>
+      filter(is.finite(attivazioni)) |>
+      mutate(redistribuite = coalesce(redistribuite, FALSE))
+  })
+
+  periodi_manovre_redistribuiti <- reactive({
+    dati_manovre_visualizzati() |>
+      filter(redistribuite) |>
+      distinct(periodo, periodo_label)
+  })
+
   # CSS del tooltip, condiviso tra main e modal
   tooltip_css <- paste0(
     "background-color:#234A66;",
@@ -212,17 +227,18 @@
   # Costruisce solo il ggplot (senza girafe), usato sia dal
   # grafico principale sia dal modal
   render_activation_bar_gg <- function() {
-    
-    grafico <- dati_grafico_modal() |>
-      filter(is.finite(attivazioni), attivazioni != 0) |>
-      # Posizione numerica stabile: non dipende dal numero di componenti
-      # presenti in una singola data o dalle altre selezioni.
+    # Medesimi conteggi e periodi segnalati della serie temporale.
+    # Le barre sono SVG statici: eventuali limiti di ggiraph non possono
+    # nascondere le altezze; il livello interattivo serve solo al tooltip.
+    grafico <- dati_manovre_visualizzati() |>
+      filter(attivazioni != 0) |>
       mutate(posizione_sensore = as.integer(etichetta))
-    
+    periodi_gialli <- periodi_manovre_redistribuiti()
+
     validate(
       need(nrow(grafico) > 0, "Nessuna manovra diversa da zero nel periodo selezionato")
     )
-    
+
     n_sensori <- dplyr::n_distinct(grafico$etichetta_completa)
     palette_sensori <- palette_sensori_brand(n_sensori)
     padding_x <- if (n_sensori <= 1) {
@@ -232,42 +248,53 @@
     } else {
       0.35
     }
-    
-    ggplot(
-      grafico,
-      aes(fill = etichetta_completa)
-    ) +
+
+    grafico <- grafico |>
+      mutate(
+        tooltip_barra = paste0(
+          "<b>", etichetta_completa, "</b><br/>",
+          "Periodo: ", periodo_label, "<br/>",
+          if (identical(filtri_attivazioni_modal()$granularita, "Ora"))
+            "Manovre nell'ora: " else "Manovre giornaliere: ",
+          scales::label_number(accuracy = 0.1, big.mark = ".")(attivazioni),
+          "<br/>", etichetta_ore_aperte, ": ",
+          scales::label_number(accuracy = 0.1, decimal.mark = ",")(ore_aperte),
+          " h",
+          ifelse(redistribuite, nota_redistribuzione, "")
+        )
+      )
+
+    ggplot(grafico, aes(fill = etichetta_completa)) +
       geom_rect(
-        data = grafico |> filter(redistribuite) |> distinct(periodo_label),
-        aes(xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf,
-          alpha = "Interruzione: origine e redistribuzione delle manovre"),
-        inherit.aes = FALSE, fill = "#EBBD55", show.legend = TRUE
+        data = periodi_gialli,
+        aes(
+          xmin = -Inf, xmax = Inf, ymin = -Inf, ymax = Inf,
+          alpha = "Interruzione: origine e redistribuzione delle manovre"
+        ),
+        inherit.aes = FALSE,
+        fill = "#EBBD55",
+        show.legend = TRUE
       ) +
       legenda_redistribuzione() +
-      # Rettangoli con coordinate esplicite, al posto di geom_col_interactive:
-      # evita barre collassate/nascoste con molti componenti e facet free_x.
+      geom_rect(
+        aes(
+          xmin = posizione_sensore - 0.31,
+          xmax = posizione_sensore + 0.31,
+          ymin = pmin(0, attivazioni),
+          ymax = pmax(0, attivazioni)
+        )
+      ) +
       geom_rect_interactive(
         aes(
           xmin = posizione_sensore - 0.31,
           xmax = posizione_sensore + 0.31,
           ymin = pmin(0, attivazioni),
           ymax = pmax(0, attivazioni),
-          tooltip = paste0(
-            "<b>", etichetta_completa, "</b><br/>",
-            "Periodo: ", periodo_label, "<br/>",
-            if_else(
-              filtri_attivazioni_modal()$granularita == "Ora",
-              "Manovre nell'ora: ",
-              "Manovre giornaliere: "
-            ),
-            scales::label_number(accuracy = 0.1, big.mark = ".")(attivazioni),
-            "<br/>", etichetta_ore_aperte, ": ",
-            scales::label_number(accuracy = 0.1, decimal.mark = ",")(ore_aperte),
-            " h",
-            if_else(redistribuite, nota_redistribuzione, "")
-          ),
+          tooltip = tooltip_barra,
           data_id = paste(etichetta_completa, periodo_label, sep = "__")
-        )
+        ),
+        alpha = 0.01,
+        colour = NA
       ) +
       scale_x_continuous(
         breaks = seq_along(levels(grafico$etichetta)),
@@ -282,9 +309,11 @@
       ) +
       scala_y_manovre_visualizzate(grafico$attivazioni) +
       scale_fill_manual(values = palette_sensori, name = "Componente") +
-      labs(title = NULL, x = NULL, y = "Manovre",
-        caption = if (any(grafico$redistribuite))
-          "Sfondo giallo: manovre orarie anomale redistribuite per interruzione della connessione." else NULL) +
+      labs(
+        title = NULL, x = NULL, y = "Manovre",
+        caption = if (nrow(periodi_gialli) > 0)
+          "Sfondo giallo: manovre orarie redistribuite per interruzione della connessione." else NULL
+      ) +
       tema_san(base_size = 13) +
       theme(
         panel.grid.major.x = element_blank(),
@@ -299,15 +328,15 @@
         legend.text = element_text(size = 13)
       )
   }
-  
+
   # Curva morbida (spline) con gap-detection: segmenti densi restano fluidi,
   # i vuoti lunghi spezzano la linea invece di generare parabole.
   # I punti reali sono interattivi con tooltip.
   render_activation_trend_gg <- function() {
     
-    grafico <- dati_grafico_modal() |>
+    grafico <- dati_manovre_visualizzati() |>
       group_by(cds_name, sensor_description) |>
-      filter(any(is.finite(attivazioni) & attivazioni != 0)) |>
+      filter(any(attivazioni != 0)) |>
       ungroup()
     granularita <- filtri_attivazioni_modal()$granularita
     
@@ -332,26 +361,36 @@
       ifelse(grafico$redistribuite, nota_redistribuzione, "")
     )
     
-    # Stessi intervalli evidenziati nel grafico a barre: ogni periodo
-    # con almeno una redistribuzione ha lo sfondo giallo lungo tutta la Y.
-    # Non unire intervalli e non stimare limiti Y dai valori: il colore
-    # deve restare visibile anche quando l'asse cambia scala.
-    sfondo <- grafico |>
-      filter(redistribuite %in% TRUE) |>
-      distinct(periodo) |>
-      mutate(
-        xmin = if (identical(granularita, "Ora")) periodo else periodo - 0.5,
-        xmax = if (identical(granularita, "Ora")) periodo + hours(1) else
-          if (identical(granularita, "Settimana")) periodo + 7 - 0.5 else
-          if (identical(granularita, "Mese")) periodo %m+% months(1) - 0.5 else
-          if (identical(granularita, "Trimestre")) periodo %m+% months(3) - 0.5 else
-          if (identical(granularita, "Anno")) periodo %m+% years(1) - 0.5 else
-          periodo + 0.5
-      )
+    # Identico insieme di periodi gialli del grafico a barre.
+    # Qui l'asse X e' temporale, quindi ogni periodo e' un intervallo reale.
+    # Estremi Y finiti per garantire la resa dei rettangoli anche con
+    # scale_y_continuous(limits=...) e oob=squish.
+    sfondo <- periodi_manovre_redistribuiti()
+    limiti_y <- range(c(0, grafico$attivazioni), na.rm = TRUE)
+    altezza_y <- diff(limiti_y)
+    ymin_sfondo <- limiti_y[1]
+    ymax_sfondo <- if (altezza_y > 0)
+      limiti_y[2] + altezza_y * 0.06 else 1
+
+    if (nrow(sfondo) > 0) {
+      sfondo <- sfondo |>
+        mutate(
+          xmin = if (identical(granularita, "Ora")) periodo - 1800 else periodo - 0.5,
+          xmax = if (identical(granularita, "Ora")) periodo + 1800 else
+            if (identical(granularita, "Settimana")) periodo + 6.5 else
+            if (identical(granularita, "Mese")) periodo %m+% months(1) - 0.5 else
+            if (identical(granularita, "Trimestre")) periodo %m+% months(3) - 0.5 else
+            if (identical(granularita, "Anno")) periodo %m+% years(1) - 0.5 else
+            periodo + 0.5,
+          ymin = ymin_sfondo,
+          ymax = ymax_sfondo
+        )
+    }
+
     sfondo_layer <- geom_rect(
       data = sfondo,
       aes(
-        xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf,
+        xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax,
         alpha = "Interruzione: origine e redistribuzione delle manovre"
       ),
       inherit.aes = FALSE,
@@ -410,7 +449,7 @@
             values = palette_sensori,
             name = "Componente"
           ) +
-          labs(x = NULL, y = "Manovre", caption = if (any(grafico$redistribuite))
+          labs(x = NULL, y = "Manovre", caption = if (nrow(sfondo) > 0)
             "Sfondo giallo: manovre orarie anomale redistribuite per interruzione della connessione." else NULL) +
           tema_san(base_size = 13) +
           theme(
@@ -477,7 +516,7 @@
       ) +
       scala_y_manovre_visualizzate(grafico$attivazioni) +
       scale_color_manual(values = palette_sensori, name = "Componente") +
-      labs(x = NULL, y = "Manovre", caption = if (any(grafico$redistribuite))
+      labs(x = NULL, y = "Manovre", caption = if (nrow(sfondo) > 0)
         "Sfondo giallo: manovre orarie anomale redistribuite per interruzione della connessione." else NULL) +
       tema_san(base_size = 13) +
       theme(
