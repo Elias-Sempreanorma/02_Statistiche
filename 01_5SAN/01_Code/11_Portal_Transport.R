@@ -85,7 +85,18 @@ invia_prodotti_portale <- function(prodotti) {
     notfound <- as.character(json$notfound)
     updated <- as.character(json$updated)
     inviati <- vapply(batch,function(p) as.character(p$coupon),character(1))
-    if(length(setdiff(inviati,c(updated,notfound)))) {
+    # Il portale restituisce i coupon senza trattini: confronta i codici
+    # normalizzati senza alterare i coupon originali nel payload.
+    normalizza_coupon <- function(x) gsub("-", "", as.character(x), fixed=TRUE)
+    inviati_norm <- normalizza_coupon(inviati)
+    risposti_norm <- normalizza_coupon(c(updated,notfound))
+    if (anyDuplicated(inviati_norm))
+      stop("Coupon ambigui dopo normalizzazione: invio non verificabile.")
+    if (length(intersect(normalizza_coupon(updated),
+                         normalizza_coupon(notfound))))
+      stop("Risposta API contraddittoria: coupon sia updated sia notfound.")
+    if(length(setdiff(inviati_norm,risposti_norm)) ||
+       length(setdiff(risposti_norm,inviati_norm))) {
       # Diagnostica limitata alla struttura: mai mostrare psecret o il body.
       classi <- function(x) if(is.null(x)) "NULL" else paste(class(x),collapse="/")
       message("Diagnostica API: HTTP=",response$status_code,
