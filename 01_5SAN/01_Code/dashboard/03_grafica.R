@@ -142,6 +142,21 @@ sensori_lookup <- dati |>
   ordina_naturale() |>
   arrange(coupon)
 
+# Colore stabile per componente, anche cambiando la selezione.
+# Luminosita' contenuta per distinguere ogni barra dallo sfondo giallo.
+palette_manovre_macchina <- function(macchina) {
+  componenti <- sensori_lookup |>
+    filter(coupon == macchina) |>
+    transmute(nome = paste(cds_name, sensor_description, sep = " - ")) |>
+    distinct(nome) |>
+    pull(nome)
+  n <- length(componenti)
+  if (n == 0L) return(character())
+  hue <- seq(10, 370, length.out = n + 1L)[seq_len(n)]
+  stats::setNames(grDevices::hcl(h = hue, c = 65, l = 38, fixup = TRUE),
+                  componenti)
+}
+
 # Stessa regola usata dall'ETL: nessun alert prima di 7 giorni distinti
 # con conteggi validi. Qui il lookup resta utile ai report storici.
 sensori_allarmabili <- calcola_sensori_allarmabili(dati)
@@ -177,14 +192,11 @@ finestre_orarie_macchina <- dati |>
   )
 
 # Copia destinata esclusivamente ai grafici: dati, modelli e medie restano originali.
-# Redistribuisce solo accumuli da disconnessione classificati come anomalie
-# orarie dall'ETL. Le quote sono proporzionali ai secondi in ogni ora.
-redistribuisci_manovre_grafico <- function(dati, orari) {
+# Ogni accumulo confermato da una disconnessione gateway viene ripartito
+# sulle ore trascorse tra due letture del sensore, indipendentemente
+# dalla classificazione di anomalia statistica (che e' un altro concetto).
+redistribuisci_manovre_grafico <- function(dati) {
   chiavi <- c("coupon", "gateway_id", "sensor_id", "cds_name", "sensor_description")
-  anomali <- orari |>
-    filter(anomalia_oraria %in% TRUE) |>
-    distinct(across(all_of(c(chiavi, "hour")))) |>
-    mutate(.anomalo = TRUE)
   base <- dati |>
     ungroup() |>
     group_by(across(all_of(chiavi))) |>
@@ -192,9 +204,8 @@ redistribuisci_manovre_grafico <- function(dati, orari) {
     mutate(.precedente = lag(timestamp)) |>
     ungroup() |>
     mutate(hour = floor_date(with_tz(timestamp, "Europe/Rome"), "hour")) |>
-    left_join(anomali, by = c(chiavi, "hour")) |>
     mutate(.spalma = gateway_disconnect_affected %in% TRUE &
-      .anomalo %in% TRUE & is.finite(increment) & increment > 0 &
+      is.finite(increment) & increment > 0 &
       !is.na(.precedente) & timestamp > .precedente)
   normali <- base |> filter(!.spalma) |>
     transmute(coupon, cds_name, sensor_description,
@@ -229,8 +240,7 @@ redistribuisci_manovre_grafico <- function(dati, orari) {
       .groups = "drop")
 }
 
-dati_attivazioni_orarie_grafico <- redistribuisci_manovre_grafico(
-  dati, prepara_manovre_orarie(dati))
+dati_attivazioni_orarie_grafico <- redistribuisci_manovre_grafico(dati)
 
 nota_redistribuzione <- paste0(
   "<br/><b>Manovre redistribuite graficamente per interruzione della connessione.</b>",
