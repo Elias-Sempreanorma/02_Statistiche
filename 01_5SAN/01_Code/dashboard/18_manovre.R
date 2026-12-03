@@ -238,10 +238,7 @@
       need(nrow(grafico) > 0, "Nessuna manovra diversa da zero nel periodo selezionato")
     )
 
-    componenti <- unique(as.character(grafico$etichetta_completa))
-    palette_sensori <- stats::setNames(
-      palette_sensori_brand(length(componenti)), componenti
-    )
+    palette_sensori <- palette_manovre_macchina(filtri_attivazioni_modal()$macchina)
     grafico <- grafico |>
       mutate(
         tooltip_barra = paste0(
@@ -272,16 +269,13 @@
         show.legend = TRUE
       ) +
       legenda_redistribuzione() +
-      # Le barre visibili non dipendono da ggiraph; il livello successivo
-      # e' soltanto un'area trasparente per mostrare il tooltip.
-      geom_col(width = 0.74, na.rm = FALSE) +
+      # Un solo livello di barre: nessuna sovrapposizione trasparente.
       geom_col_interactive(
         aes(
           tooltip = tooltip_barra,
           data_id = paste(etichetta_completa, periodo_label, sep = "__")
         ),
         width = 0.74,
-        alpha = 0.01,
         show.legend = FALSE
       ) +
       scale_x_discrete(
@@ -330,8 +324,7 @@
       need(nrow(grafico) > 0, "Nessun dato disponibile per i filtri scelti")
     )
     
-    n_sensori <- dplyr::n_distinct(grafico$etichetta_completa)
-    palette_sensori <- palette_sensori_alternata(n_sensori)
+    palette_sensori <- palette_manovre_macchina(filtri_attivazioni_modal()$macchina)
     
     tooltip_punti <- paste0(
       "<b>", grafico$etichetta_completa, "</b><br/>",
@@ -349,8 +342,7 @@
     
     # Identico insieme di periodi gialli del grafico a barre.
     # Qui l'asse X e' temporale, quindi ogni periodo e' un intervallo reale.
-    # Estremi Y finiti per garantire la resa dei rettangoli anche con
-    # scale_y_continuous(limits=...) e oob=squish.
+    # La segnalazione della redistribuzione usa gli stessi periodi del grafico sopra.
     sfondo <- periodi_manovre_redistribuiti()
     # La scala Y si adatta ai valori visualizzati; il colore occupa
     # sempre l'intera altezza, come nel grafico a barre.
