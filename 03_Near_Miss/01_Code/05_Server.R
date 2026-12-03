@@ -16,7 +16,7 @@ server <- function(input, output, session) {
   session$onSessionEnded(function() {
     if (!is.null(con) && DBI::dbIsValid(con)) DBI::dbDisconnect(con)
   })
-  anagrafica <- if (identical(modalita, "internal") && !is.null(con)) {
+  anagrafica <- if (!is.null(con)) {
     tryCatch(anagrafica_macchine(con), error=function(e) {
       warning(conditionMessage(e)); data.frame()
     })
@@ -26,6 +26,20 @@ server <- function(input, output, session) {
                                  !is.null(con) && length(coupon_interni)) {
     list(account="accesso_interno",coupon=coupon_interni)
   } else NULL)
+  # L'accesso web resta disabilitato finche' APP_MODE != web.
+  # OTP e coupon vengono verificati sul server, non dedotti dall'iframe.
+  shiny::observeEvent(session$clientData$url_search, {
+    if (modalita != "web") return()
+    q <- shiny::parseQueryString(
+      if (is.null(session$clientData$url_search)) "" else session$clientData$url_search)
+    codice <- verifica_accesso_portale(q,coupon_interni)
+    if(is.null(codice)) {
+      utente(NULL)
+      return()
+    }
+    utente(list(account=paste0("portale:",codice),coupon=codice))
+  }, once=TRUE)
+
   intervallo <- if (!is.null(con) && length(coupon_interni))
     tryCatch(intervallo_segnalazioni(con),error=function(e) Sys.Date()+c(-30,0))
   else Sys.Date()+c(-30,0)
@@ -37,7 +51,8 @@ server <- function(input, output, session) {
   })
   output$utente_attivo <- shiny::renderText({
     req(utente())
-    paste0("Accesso interno · ",length(utente()$coupon)," macchine disponibili")
+    if (modalita=="web") "Near Miss · portale Sempreanorma" else
+      paste0("Accesso interno · ",length(utente()$coupon)," macchine disponibili")
   })
   shiny::observeEvent(input$azienda, {
     req(nrow(anagrafica),input$azienda)
@@ -54,7 +69,7 @@ server <- function(input, output, session) {
       selected=if(input$macchina %in% d$coupon) input$macchina else d$coupon[1])
   })
   shiny::observeEvent(utente(),{
-    if (!is.null(utente()) && nrow(anagrafica)) {
+    if (modalita=="internal" && !is.null(utente()) && nrow(anagrafica)) {
       shiny::updateSelectInput(session,"azienda",
         choices=sort(unique(anagrafica$azienda)))
     }
@@ -69,7 +84,8 @@ server <- function(input, output, session) {
               anagrafica$stabilimento==input$stabilimento))
       coupon <- input$macchina
     } else {
-      req(FALSE) # Modalità web disabilitata finché il portale non autentica il coupon
+      req(length(utente()$coupon)==1L)
+      coupon <- as.character(utente()$coupon[[1]])
     }
     list(coupon=coupon,date=input$date)
   })
@@ -94,7 +110,7 @@ server <- function(input, output, session) {
   # Solo in modalità interna già autorizzata; la querystring non assegna permessi.
   id_aperto <- shiny::reactiveVal("")
   shiny::observeEvent(utente(), {
-    if (is.null(utente()) || modalita!="internal") return()
+    if (is.null(utente())) return()
     query <- shiny::parseQueryString(if (is.null(session$clientData$url_search)) "" else session$clientData$url_search)
     id <- query[["id_segnalazione"]]
     if (is.null(id) || length(id)!=1L || !nzchar(id) || nchar(id)>40L) return()
@@ -167,7 +183,7 @@ server <- function(input, output, session) {
 
   # Apertura per ID proveniente da dashboard, con controllo autorizzazione server.
   shiny::observeEvent(utente(), {
-    if(is.null(utente()) || modalita!="internal") return()
+    if(is.null(utente())) return()
     q <- shiny::parseQueryString(
       if(is.null(session$clientData$url_search)) "" else session$clientData$url_search)
     id <- q[["id_segnalazione"]]
