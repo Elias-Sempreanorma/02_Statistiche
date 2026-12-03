@@ -22,7 +22,7 @@ main <- function() {
       password=Sys.getenv("PG_PASSWORD"))
   on.exit(DBI::dbDisconnect(con),add=TRUE)
   DBI::dbBegin(con)
-  on.exit(DBI::dbRollback(con),add=TRUE)
+  on.exit(DBI::dbRollback(con),add=TRUE,after=FALSE)
   aggiorna_affidabilita_portale(con,d)
   coupon_test <- trimws(Sys.getenv("PORTAL_PREVIEW_COUPON",""))
   payload <- prepara_prodotti_portale(con,
