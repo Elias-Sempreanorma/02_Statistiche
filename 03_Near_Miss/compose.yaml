@@ -1,0 +1,23 @@
+services:
+  near_miss:
+    build: .
+    image: san-near-miss:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:3842:3838"
+    environment:
+      TZ: Europe/Rome
+
+  # Solo loopback: il reverse proxy HTTPS del portale sara' concordato dopo.
+  near_miss_web:
+    image: san-near-miss:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:3843:3838"
+    environment:
+      TZ: Europe/Rome
+      APP_MODE: web
