@@ -79,14 +79,36 @@ invia_prodotti_portale <- function(prodotti) {
            " (corpo della risposta non stampato).")
     json <- tryCatch(jsonlite::fromJSON(rawToChar(response$content),
                  simplifyVector=TRUE),error=function(e) NULL)
-    if(is.null(json) || !is.list(json) ||
-       !json$status %in% c("ok","partial-ok"))
+    if(is.null(json) || !is.list(json) || length(json$status)!=1L ||
+       !(json$status %in% c("ok","partial-ok")))
       stop("Risposta dell'API non riconosciuta.")
     notfound <- as.character(json$notfound)
     updated <- as.character(json$updated)
     inviati <- vapply(batch,function(p) as.character(p$coupon),character(1))
-    if(length(setdiff(inviati,c(updated,notfound))))
+    # Il portale restituisce i coupon senza trattini: confronta i codici
+    # normalizzati senza alterare i coupon originali nel payload.
+    normalizza_coupon <- function(x) gsub("-", "", as.character(x), fixed=TRUE)
+    inviati_norm <- normalizza_coupon(inviati)
+    risposti_norm <- normalizza_coupon(c(updated,notfound))
+    if (anyDuplicated(inviati_norm))
+      stop("Coupon ambigui dopo normalizzazione: invio non verificabile.")
+    if (length(intersect(normalizza_coupon(updated),
+                         normalizza_coupon(notfound))))
+      stop("Risposta API contraddittoria: coupon sia updated sia notfound.")
+    if(length(setdiff(inviati_norm,risposti_norm)) ||
+       length(setdiff(risposti_norm,inviati_norm))) {
+      # Diagnostica limitata alla struttura: mai mostrare psecret o il body.
+      classi <- function(x) if(is.null(x)) "NULL" else paste(class(x),collapse="/")
+      message("Diagnostica API: HTTP=",response$status_code,
+        "; status=",json$status,
+        "; campi=",paste(names(json),collapse=","),
+        "; updated=",classi(json$updated),"/",length(json$updated),
+        "; valore updated=",paste(substr(as.character(json$updated),1L,100L),collapse=" | "),
+        "; notfound=",classi(json$notfound),"/",length(json$notfound),
+        "; sotto-campi updated=",paste(names(json$updated),collapse=","),
+        "; sotto-campi notfound=",paste(names(json$notfound),collapse=","))
       stop("Risposta API incompleta: coupon senza esito.")
+    }
     if(length(notfound)) warning("Coupon non trovati dal portale: ",
        paste(notfound,collapse=", "),call.=FALSE)
     message("Portale: batch ",start,"-",start+length(batch)-1L,
