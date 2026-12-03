@@ -32,7 +32,8 @@ RUN install2.r --error --skipinstalled \
     gridExtra \
     blastula \
     jsonlite \
-    otp 
+    otp \
+    curl 
 
 # Stima robusta NB dell'autore: versione fissata, solo in fase di build.
 RUN Rscript -e 'p <- tempfile(fileext=".tar.gz"); download.file("https://raw.githubusercontent.com/williamaeberhard/robnb/7e44f95f2bffdcdb862359e660778da61a79d9da/robNB_0.2.2.tar.gz", p, mode="wb"); stopifnot(unname(tools::md5sum(p)) == "b37b3308cc5e3ecdafe2e05a810fb970"); install.packages(p, repos=NULL, type="source"); stopifnot(requireNamespace("robNB", quietly=TRUE)); unlink(p)'
