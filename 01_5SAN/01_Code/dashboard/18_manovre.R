@@ -214,7 +214,10 @@
   render_activation_bar_gg <- function() {
     
     grafico <- dati_grafico_modal() |>
-      filter(is.finite(attivazioni), attivazioni != 0)
+      filter(is.finite(attivazioni), attivazioni != 0) |>
+      # Posizione numerica stabile: non dipende dal numero di componenti
+      # presenti in una singola data o dalle altre selezioni.
+      mutate(posizione_sensore = as.integer(etichetta))
     
     validate(
       need(nrow(grafico) > 0, "Nessuna manovra diversa da zero nel periodo selezionato")
@@ -232,7 +235,7 @@
     
     ggplot(
       grafico,
-      aes(x = etichetta, y = attivazioni, fill = etichetta_completa)
+      aes(fill = etichetta_completa)
     ) +
       geom_rect(
         data = grafico |> filter(redistribuite) |> distinct(periodo_label),
@@ -241,11 +244,14 @@
         inherit.aes = FALSE, fill = "#EBBD55", show.legend = TRUE
       ) +
       legenda_redistribuzione() +
-      # Disegna anche le barre come geometria standard: il colore resta
-      # visibile indipendentemente dallo strato interattivo ggiraph.
-      geom_col(width = 0.62, show.legend = FALSE) +
-      geom_col_interactive(
+      # Rettangoli con coordinate esplicite, al posto di geom_col_interactive:
+      # evita barre collassate/nascoste con molti componenti e facet free_x.
+      geom_rect_interactive(
         aes(
+          xmin = posizione_sensore - 0.31,
+          xmax = posizione_sensore + 0.31,
+          ymin = pmin(0, attivazioni),
+          ymax = pmax(0, attivazioni),
           tooltip = paste0(
             "<b>", etichetta_completa, "</b><br/>",
             "Periodo: ", periodo_label, "<br/>",
@@ -254,20 +260,18 @@
               "Manovre nell'ora: ",
               "Manovre giornaliere: "
             ),
-            scales::label_number(
-              accuracy = 0.1,
-              big.mark = "."
-            )(attivazioni),
+            scales::label_number(accuracy = 0.1, big.mark = ".")(attivazioni),
             "<br/>", etichetta_ore_aperte, ": ",
             scales::label_number(accuracy = 0.1, decimal.mark = ",")(ore_aperte),
             " h",
             if_else(redistribuite, nota_redistribuzione, "")
           ),
           data_id = paste(etichetta_completa, periodo_label, sep = "__")
-        ),
-        width = 0.62
+        )
       ) +
-      scale_x_discrete(
+      scale_x_continuous(
+        breaks = seq_along(levels(grafico$etichetta)),
+        labels = levels(grafico$etichetta),
         expand = expansion(add = padding_x)
       ) +
       facet_grid(
