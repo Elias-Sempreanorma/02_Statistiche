@@ -372,8 +372,7 @@
     ymax_sfondo <- if (altezza_y > 0)
       limiti_y[2] + altezza_y * 0.06 else 1
 
-    if (nrow(sfondo) > 0) {
-      sfondo <- sfondo |>
+    sfondo <- sfondo |>
         mutate(
           xmin = if (identical(granularita, "Ora")) periodo - 1800 else periodo - 0.5,
           xmax = if (identical(granularita, "Ora")) periodo + 1800 else
@@ -385,8 +384,6 @@
           ymin = ymin_sfondo,
           ymax = ymax_sfondo
         )
-    }
-
     sfondo_layer <- geom_rect(
       data = sfondo,
       aes(
