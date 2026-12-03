@@ -250,7 +250,7 @@
             selected = isolate(granularita_attivazioni_corrente()), inline = TRUE
           )
         ),
-        h4("Conteggio manovre · VERIFICA 03DIC", class = "titolo-sezione"),
+        h4("Conteggio manovre", class = "titolo-sezione"),
         div(
           class = "activation-scroll",
           uiOutput("modal_activationPlot_container")
@@ -260,7 +260,7 @@
           actionButton("modal_btn_dati_attivazioni", "Mostra dati", icon = icon("table"), class = "btn-sm btn-default")
         ),
         uiOutput("modal_panel_dati_attivazioni"),
-        h4("Andamento per componente · VERIFICA 03DIC", class = "titolo-sezione"),
+        h4("Andamento per componente", class = "titolo-sezione"),
         br(),
         div(
           class = "activation-scroll",
