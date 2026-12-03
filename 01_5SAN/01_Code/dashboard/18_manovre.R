@@ -372,6 +372,13 @@
           sfondo_layer +
           legenda_redistribuzione() +
           geom_line(linewidth = 0.8) +
+          # Cerchia i valori realmente redistribuiti; il punto mantiene il colore del sensore.
+          geom_point(
+            data = grafico |> filter(redistribuite),
+            aes(x = periodo, y = attivazioni),
+            inherit.aes = FALSE, shape = 21, fill = NA,
+            colour = "#D4A23B", stroke = 1.3, size = 4.2
+          ) +
           geom_point_interactive(
             aes(
               tooltip = tooltip_punti,
@@ -453,6 +460,14 @@
         linewidth = 1,
         na.rm = FALSE
       ) +
+      # La spline deriva già dalla serie redistribuita: evidenzia i punti reali
+      # corretti per le disconnessioni senza ricalcolare o alterare i conteggi.
+      geom_point(
+        data = grafico |> filter(redistribuite),
+        aes(x = periodo, y = attivazioni),
+        shape = 21, fill = NA, colour = "#D4A23B",
+        stroke = 1.3, size = 4.2
+      ) +
       geom_point_interactive(
         data = grafico,
         aes(
@@ -509,6 +524,19 @@
   # In modalita' oraria il contenitore interno ha una larghezza reale in pixel:
   # il grafico mantiene quindi la propria scala e lo scorrimento avviene nel
   # contenitore esterno, senza comprimere l'SVG per farlo stare a schermo.
+
+  # Larghezza dei soli grafici a barre: ogni componente deve restare leggibile
+  # anche con molti giorni e molti sensori selezionati.
+  larghezza_barre_manovre <- function(grafico, larghezza_finestra, granularita) {
+    n_periodi <- dplyr::n_distinct(grafico$periodo)
+    n_sensori <- dplyr::n_distinct(grafico$etichetta_completa)
+    if (identical(granularita, "Ora"))
+      return(max(larghezza_finestra, n_periodi * max(90, n_sensori * 16)))
+    if (identical(granularita, "Giorno"))
+      return(max(larghezza_finestra, n_periodi * max(130, n_sensori * 28)))
+    larghezza_finestra
+  }
+
   output$modal_activationPlot_container <- renderUI({
     w_px <- if (!is.null(input$modal_px_width) && input$modal_px_width > 0)
       input$modal_px_width else 1100
@@ -519,24 +547,7 @@
     
     granularita <- filtri_attivazioni_modal()$granularita
     
-    plot_px <- if (identical(granularita, "Ora")) {
-      # La vista oraria resta volutamente larga e scrollabile.
-      max(
-        w_px,
-        n_periodi * max(90, n_sensori * 16)
-      )
-    } else if (identical(granularita, "Giorno")) {
-      # La vista giornaliera puo' avere molti periodi, ma non deve diventare
-      # una striscia enorme: al massimo circa due larghezze del modal.
-      max(
-        w_px,
-        min(w_px * 2, n_periodi * 120)
-      )
-    } else {
-      # Settimana / Mese / Trimestre / Anno: tutto compatto nel modal.
-      w_px
-    }
-    
+    plot_px <- larghezza_barre_manovre(grafico, w_px, granularita)
     div(
       class = "activation-scroll-inner",
       style = paste0(
@@ -590,24 +601,7 @@
     
     granularita <- filtri_attivazioni_modal()$granularita
     
-    plot_px <- if (identical(granularita, "Ora")) {
-      # La vista oraria resta volutamente larga e scrollabile.
-      max(
-        w_px,
-        n_periodi * max(90, n_sensori * 16)
-      )
-    } else if (identical(granularita, "Giorno")) {
-      # La vista giornaliera puo' avere molti periodi, ma non deve diventare
-      # una striscia enorme: al massimo circa due larghezze del modal.
-      max(
-        w_px,
-        min(w_px * 2, n_periodi * 120)
-      )
-    } else {
-      # Settimana / Mese / Trimestre / Anno: tutto compatto nel modal.
-      w_px
-    }
-    
+    plot_px <- larghezza_barre_manovre(grafico, w_px, granularita)
     girafe(
       ggobj      = render_activation_bar_gg(),
       width_svg  = plot_px / 72,
