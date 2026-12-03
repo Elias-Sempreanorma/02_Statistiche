@@ -332,29 +332,32 @@
       ifelse(grafico$redistribuite, nota_redistribuzione, "")
     )
     
-    sfondo <- grafico |> filter(redistribuite) |>
-      distinct(periodo) |> mutate(
+    # Stessi intervalli evidenziati nel grafico a barre: ogni periodo
+    # con almeno una redistribuzione ha lo sfondo giallo lungo tutta la Y.
+    # Non unire intervalli e non stimare limiti Y dai valori: il colore
+    # deve restare visibile anche quando l'asse cambia scala.
+    sfondo <- grafico |>
+      filter(redistribuite %in% TRUE) |>
+      distinct(periodo) |>
+      mutate(
         xmin = if (identical(granularita, "Ora")) periodo else periodo - 0.5,
         xmax = if (identical(granularita, "Ora")) periodo + hours(1) else
           if (identical(granularita, "Settimana")) periodo + 7 - 0.5 else
           if (identical(granularita, "Mese")) periodo %m+% months(1) - 0.5 else
           if (identical(granularita, "Trimestre")) periodo %m+% months(3) - 0.5 else
-          if (identical(granularita, "Anno")) periodo %m+% years(1) - 0.5 else periodo + 0.5)
-    # Unisce intervalli adiacenti: un solo sfondo per ciascuna interruzione.
-    if (nrow(sfondo) > 1L) {
-      sfondo <- sfondo |> arrange(xmin)
-      sfondo$.gruppo <- cumsum(c(TRUE,
-        as.numeric(sfondo$xmin[-1]) > head(cummax(as.numeric(sfondo$xmax)), -1)))
-      sfondo <- sfondo |> group_by(.gruppo) |>
-        summarise(xmin = min(xmin), xmax = max(xmax), .groups = "drop")
-    }
-    valori_finiti <- grafico$attivazioni[is.finite(grafico$attivazioni)]
-    sfondo$ymin <- rep(min(c(0, valori_finiti)), nrow(sfondo))
-    sfondo$ymax <- rep(max(c(1, valori_finiti)) * 1.04, nrow(sfondo))
-    sfondo_layer <- geom_rect(data = sfondo,
-      aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax,
-        alpha = "Interruzione: origine e redistribuzione delle manovre"),
-      inherit.aes = FALSE, fill = "#EBBD55", show.legend = TRUE)
+          if (identical(granularita, "Anno")) periodo %m+% years(1) - 0.5 else
+          periodo + 0.5
+      )
+    sfondo_layer <- geom_rect(
+      data = sfondo,
+      aes(
+        xmin = xmin, xmax = xmax, ymin = -Inf, ymax = Inf,
+        alpha = "Interruzione: origine e redistribuzione delle manovre"
+      ),
+      inherit.aes = FALSE,
+      fill = "#EBBD55",
+      show.legend = TRUE
+    )
 
     if (identical(granularita, "Ora")) {
       return(
