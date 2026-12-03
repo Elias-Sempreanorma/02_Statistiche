@@ -92,6 +92,7 @@ invia_prodotti_portale <- function(prodotti) {
         "; status=",json$status,
         "; campi=",paste(names(json),collapse=","),
         "; updated=",classi(json$updated),"/",length(json$updated),
+        "; valore updated=",paste(substr(as.character(json$updated),1L,100L),collapse=" | "),
         "; notfound=",classi(json$notfound),"/",length(json$notfound),
         "; sotto-campi updated=",paste(names(json$updated),collapse=","),
         "; sotto-campi notfound=",paste(names(json$notfound),collapse=","))
