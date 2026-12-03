@@ -11,7 +11,8 @@ scripts <- c(
   "02_Data_Load.R",
   "03_Data_Frequency.R",
   "04_Counter_Analysis.R",
-  "07_Alerts.R"
+  "07_Alerts.R",
+  "13_Portal_Sync.R"
 )
 
 # Ambiente nuovo per ogni esecuzione: nessun riuso di oggetti di ETL precedenti.
