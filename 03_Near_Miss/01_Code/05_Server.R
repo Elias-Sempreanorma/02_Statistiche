@@ -415,6 +415,18 @@ server <- function(input, output, session) {
                                  utente()$coupon,attesa,dati)
       precedente(ultima_verifica(con,as.character(selezionata()$alert_id[[1]])))
       lista(elenco_segnalazioni(con,filtri_correnti()$coupon,filtri_correnti()$date))
+      # Aggiorna il solo coupon dopo un salvataggio DB riuscito.
+      # Errore API non annulla ne' duplica la verifica gia' registrata.
+      if(portale_attivo()) {
+        tryCatch(sincronizza_portale(con,
+          coupon=as.character(selezionata()$coupon[[1]])),
+          error=function(e) {
+            warning("Portale non sincronizzato, riprovera' il job periodico: ",
+                    conditionMessage(e),call.=FALSE)
+            shiny::showNotification("Verifica salvata; aggiornamento del portale in sospeso.",
+              type="warning",duration=12)
+          })
+      }
       shiny::removeModal()
       segnalazione_aperta(NULL)
       shiny::showModal(shiny::modalDialog(
