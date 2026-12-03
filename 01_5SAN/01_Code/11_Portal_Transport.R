@@ -79,8 +79,8 @@ invia_prodotti_portale <- function(prodotti) {
            " (corpo della risposta non stampato).")
     json <- tryCatch(jsonlite::fromJSON(rawToChar(response$content),
                  simplifyVector=TRUE),error=function(e) NULL)
-    if(is.null(json) || !is.list(json) ||
-       !json$status %in% c("ok","partial-ok"))
+    if(is.null(json) || !is.list(json) || length(json$status)!=1L ||
+       !(json$status %in% c("ok","partial-ok")))
       stop("Risposta dell'API non riconosciuta.")
     notfound <- as.character(json$notfound)
     updated <- as.character(json$updated)
