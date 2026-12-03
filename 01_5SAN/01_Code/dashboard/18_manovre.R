@@ -227,28 +227,21 @@
   # Costruisce solo il ggplot (senza girafe), usato sia dal
   # grafico principale sia dal modal
   render_activation_bar_gg <- function() {
-    # Medesimi conteggi e periodi segnalati della serie temporale.
-    # Le barre sono SVG statici: eventuali limiti di ggiraph non possono
-    # nascondere le altezze; il livello interattivo serve solo al tooltip.
+    # Stessi dati redistribuiti e stessi periodi gialli del grafico temporale.
+    # X discreta: un posto per ogni componente del periodo, senza coordinate
+    # numeriche globali che possono schiacciare o sovrapporre le barre.
     grafico <- dati_manovre_visualizzati() |>
-      filter(attivazioni != 0) |>
-      mutate(posizione_sensore = as.integer(etichetta))
+      filter(attivazioni != 0)
     periodi_gialli <- periodi_manovre_redistribuiti()
 
     validate(
       need(nrow(grafico) > 0, "Nessuna manovra diversa da zero nel periodo selezionato")
     )
 
-    n_sensori <- dplyr::n_distinct(grafico$etichetta_completa)
-    palette_sensori <- palette_sensori_brand(n_sensori)
-    padding_x <- if (n_sensori <= 1) {
-      1.60
-    } else if (n_sensori == 2) {
-      0.80
-    } else {
-      0.35
-    }
-
+    componenti <- unique(as.character(grafico$etichetta_completa))
+    palette_sensori <- stats::setNames(
+      palette_sensori_brand(length(componenti)), componenti
+    )
     grafico <- grafico |>
       mutate(
         tooltip_barra = paste0(
@@ -264,7 +257,10 @@
         )
       )
 
-    ggplot(grafico, aes(fill = etichetta_completa)) +
+    ggplot(
+      grafico,
+      aes(x = etichetta_completa, y = attivazioni, fill = etichetta_completa)
+    ) +
       geom_rect(
         data = periodi_gialli,
         aes(
@@ -276,30 +272,21 @@
         show.legend = TRUE
       ) +
       legenda_redistribuzione() +
-      geom_rect(
+      # Le barre visibili non dipendono da ggiraph; il livello successivo
+      # e' soltanto un'area trasparente per mostrare il tooltip.
+      geom_col(width = 0.74, na.rm = FALSE) +
+      geom_col_interactive(
         aes(
-          xmin = posizione_sensore - 0.31,
-          xmax = posizione_sensore + 0.31,
-          ymin = pmin(0, attivazioni),
-          ymax = pmax(0, attivazioni)
-        )
-      ) +
-      geom_rect_interactive(
-        aes(
-          xmin = posizione_sensore - 0.31,
-          xmax = posizione_sensore + 0.31,
-          ymin = pmin(0, attivazioni),
-          ymax = pmax(0, attivazioni),
           tooltip = tooltip_barra,
           data_id = paste(etichetta_completa, periodo_label, sep = "__")
         ),
+        width = 0.74,
         alpha = 0.01,
-        colour = NA
+        show.legend = FALSE
       ) +
-      scale_x_continuous(
-        breaks = seq_along(levels(grafico$etichetta)),
-        labels = levels(grafico$etichetta),
-        expand = expansion(add = padding_x)
+      scale_x_discrete(
+        labels = function(x) sub(" - .*", "", x),
+        expand = expansion(add = 0.35)
       ) +
       facet_grid(
         cols = vars(periodo_label),
@@ -317,10 +304,10 @@
       tema_san(base_size = 13) +
       theme(
         panel.grid.major.x = element_blank(),
-        panel.spacing.x = grid::unit(0, "pt"),
+        panel.spacing.x = grid::unit(2, "pt"),
         strip.placement = "outside",
         strip.background = element_blank(),
-        axis.text.x = element_text(size = 13, angle = 90),
+        axis.text.x = element_text(size = 11, angle = 90, vjust = 0.5, hjust = 1),
         axis.text.y = element_text(size = 13),
         plot.title = element_blank(),
         legend.position = "bottom",
@@ -329,9 +316,8 @@
       )
   }
 
-  # Curva morbida (spline) con gap-detection: segmenti densi restano fluidi,
-  # i vuoti lunghi spezzano la linea invece di generare parabole.
-  # I punti reali sono interattivi con tooltip.
+  # Serie temporale dei conteggi effettivamente mostrati (redistribuiti).
+  # I punti reali restano interattivi con tooltip.
   render_activation_trend_gg <- function() {
     
     grafico <- dati_manovre_visualizzati() |>
@@ -366,12 +352,8 @@
     # Estremi Y finiti per garantire la resa dei rettangoli anche con
     # scale_y_continuous(limits=...) e oob=squish.
     sfondo <- periodi_manovre_redistribuiti()
-    limiti_y <- range(c(0, grafico$attivazioni), na.rm = TRUE)
-    altezza_y <- diff(limiti_y)
-    ymin_sfondo <- limiti_y[1]
-    ymax_sfondo <- if (altezza_y > 0)
-      limiti_y[2] + altezza_y * 0.06 else 1
-
+    # La scala Y si adatta ai valori visualizzati; il colore occupa
+    # sempre l'intera altezza, come nel grafico a barre.
     sfondo <- sfondo |>
         mutate(
           xmin = if (identical(granularita, "Ora")) periodo - 1800 else periodo - 0.5,
@@ -381,8 +363,8 @@
             if (identical(granularita, "Trimestre")) periodo %m+% months(3) - 0.5 else
             if (identical(granularita, "Anno")) periodo %m+% years(1) - 0.5 else
             periodo + 0.5,
-          ymin = ymin_sfondo,
-          ymax = ymax_sfondo
+          ymin = -Inf,
+          ymax = Inf
         )
     sfondo_layer <- geom_rect(
       data = sfondo,
@@ -549,28 +531,25 @@
     w_px <- if (!is.null(input$modal_px_width) && input$modal_px_width > 0)
       input$modal_px_width else 1100
     
-    grafico <- dati_grafico_modal()
-    n_periodi <- dplyr::n_distinct(grafico$periodo)
+    grafico <- dati_manovre_visualizzati()
+    n_periodi <- dplyr::n_distinct(grafico$periodo_label)
     n_sensori <- dplyr::n_distinct(grafico$etichetta_completa)
-    
+    n_barre <- grafico |>
+      filter(attivazioni != 0) |>
+      count(periodo_label, etichetta_completa) |>
+      nrow()
+
     granularita <- filtri_attivazioni_modal()$granularita
-    
+    # Spazio proporzionato alle barre realmente disegnate, non un tetto
+    # fisso a 2x il modal: circa 20 px per componente, piu' un margine
+    # per ciascun periodo. Evita sia 2 etichette nello stesso spazio,
+    # sia l'eccesso di larghezza della prima versione.
     plot_px <- if (identical(granularita, "Ora")) {
-      # La vista oraria resta volutamente larga e scrollabile.
-      max(
-        w_px,
-        n_periodi * max(90, n_sensori * 16)
-      )
+      max(w_px, n_periodi * 50 + n_barre * 20 + 160)
     } else if (identical(granularita, "Giorno")) {
-      # La vista giornaliera puo' avere molti periodi, ma non deve diventare
-      # una striscia enorme: al massimo circa due larghezze del modal.
-      max(
-        w_px,
-        min(w_px * 2, n_periodi * 120)
-      )
+      max(w_px, n_periodi * 42 + n_barre * 20 + 160)
     } else {
-      # Settimana / Mese / Trimestre / Anno: tutto compatto nel modal.
-      w_px
+      max(w_px, n_periodi * 52 + n_barre * 20 + 160)
     }
     
     div(
@@ -620,28 +599,25 @@
     w_px <- if (!is.null(input$modal_px_width) && input$modal_px_width > 0)
       input$modal_px_width else 1100
     
-    grafico <- dati_grafico_modal()
-    n_periodi <- dplyr::n_distinct(grafico$periodo)
+    grafico <- dati_manovre_visualizzati()
+    n_periodi <- dplyr::n_distinct(grafico$periodo_label)
     n_sensori <- dplyr::n_distinct(grafico$etichetta_completa)
-    
+    n_barre <- grafico |>
+      filter(attivazioni != 0) |>
+      count(periodo_label, etichetta_completa) |>
+      nrow()
+
     granularita <- filtri_attivazioni_modal()$granularita
-    
+    # Spazio proporzionato alle barre realmente disegnate, non un tetto
+    # fisso a 2x il modal: circa 20 px per componente, piu' un margine
+    # per ciascun periodo. Evita sia 2 etichette nello stesso spazio,
+    # sia l'eccesso di larghezza della prima versione.
     plot_px <- if (identical(granularita, "Ora")) {
-      # La vista oraria resta volutamente larga e scrollabile.
-      max(
-        w_px,
-        n_periodi * max(90, n_sensori * 16)
-      )
+      max(w_px, n_periodi * 50 + n_barre * 20 + 160)
     } else if (identical(granularita, "Giorno")) {
-      # La vista giornaliera puo' avere molti periodi, ma non deve diventare
-      # una striscia enorme: al massimo circa due larghezze del modal.
-      max(
-        w_px,
-        min(w_px * 2, n_periodi * 120)
-      )
+      max(w_px, n_periodi * 42 + n_barre * 20 + 160)
     } else {
-      # Settimana / Mese / Trimestre / Anno: tutto compatto nel modal.
-      w_px
+      max(w_px, n_periodi * 52 + n_barre * 20 + 160)
     }
     
     girafe(
