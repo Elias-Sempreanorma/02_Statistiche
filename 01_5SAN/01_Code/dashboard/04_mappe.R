@@ -192,7 +192,7 @@ mappa_sensori <- bind_rows(
   data.frame(
     coupon = "LIN-SEMP-1356-9559-9218-0953-233", image_width = 913, image_height = 385,
     cds_name = c(
-      "PE1", "MF1", "FCM1", "FCM2", "FCM3", "FTC1", "FCT2", "FTC3",
+      "PE1", "MF1", "FCM1", "FCM2", "FCM3", "FTC1", "FTC2", "FTC3",
       "SC1", "SC2", "SC3", "SC4"
     ),
     x = c(475, 735, 65, 326, 380, 112, 223, 615, 734, 833, 832, 734),
