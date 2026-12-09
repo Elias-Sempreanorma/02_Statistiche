@@ -221,15 +221,40 @@ redistribuisci_manovre_grafico <- function(dati) {
     summarise(.inizio = first(.inizio), .fine = last(.ultima_fine), .groups = "drop") |>
     select(-.finestra)
 
-  # Il conteggio della lettura iniziale precede l'interruzione. Quello
-  # della lettura finale appartiene invece alla finestra che si chiude.
+  riprese <- finestre |>
+    transmute(
+      coupon,
+      .giorno_ripresa = as.Date(
+        as.POSIXct(.fine, origin = "1970-01-01", tz = "Europe/Rome"),
+        tz = "Europe/Rome"
+      ),
+      .inizio_ritardo = .inizio,
+      .fine_ritardo = .fine
+    )
+
+  # Include anche la prima lettura tardiva del sensore nel giorno della
+  # ripresa se il suo incremento copre ancora parte dell'interruzione.
   base <- base |>
+    mutate(.giorno_lettura = as.Date(hour, tz = "Europe/Rome")) |>
     left_join(
       finestre,
       by = join_by(coupon, .lettura > .inizio, .lettura <= .fine),
       relationship = "many-to-one"
     ) |>
-    mutate(.spalma = !is.na(.fine) & is.finite(increment) & increment >= 0)
+    left_join(
+      riprese,
+      by = join_by(
+        coupon, .giorno_lettura == .giorno_ripresa,
+        closest(.lettura > .fine_ritardo), .precedente < .fine_ritardo
+      ),
+      na_matches = "never",
+      relationship = "many-to-one"
+    ) |>
+    mutate(
+      .inizio = coalesce(.inizio, .inizio_ritardo),
+      .fine = coalesce(.fine, .fine_ritardo),
+      .spalma = !is.na(.fine) & is.finite(increment) & increment >= 0
+    )
   normali <- base |>
     filter(!.spalma) |>
     transmute(coupon, cds_name, sensor_description, hour,

@@ -36,6 +36,26 @@ stopifnot(identical(r_altro$attivazioni_orarie, c(10, 10, 10, 5, 7)),
   !any(r$redistribuite[r$coupon == "D"]),
   sum(r$attivazioni_orarie[r$coupon == "D"]) == sum(altra_macchina$increment))
 
+# La prima lettura tardiva nello stesso giorno porta l'accumulo,
+# mentre la seconda lettura e una ripresa in un giorno successivo restano in sede.
+tardivo <- x[c(1, 2, 2), ] |>
+  mutate(gateway_id = "G2", sensor_id = "FTC1", cds_name = "FTC1",
+    timestamp = as.POSIXct(c("2026-11-01 22:30:00", "2026-11-02 07:10:00",
+      "2026-11-02 08:15:00"), tz = "Europe/Rome"),
+    increment = c(0, 60, 9), gateway_disconnect_affected = FALSE)
+giorno_dopo <- tardivo[1:2, ] |>
+  mutate(sensor_id = "FTC2", cds_name = "FTC2",
+    timestamp = timestamp + hours(c(0, 24)))
+risultato <- redistribuisci_manovre_grafico(bind_rows(x, tardivo, giorno_dopo))
+r_tardivo <- risultato |> filter(cds_name == "FTC1") |> arrange(hour)
+r_dopo <- risultato |> filter(cds_name == "FTC2") |> arrange(hour)
+stopifnot(identical(r_tardivo$attivazioni_orarie, c(10, 20, 20, 10, 9)),
+  identical(r_tardivo$redistribuite, c(TRUE, TRUE, TRUE, TRUE, FALSE)),
+  tail(r_tardivo$hour, 1) == floor_date(tardivo$timestamp[3], "hour"),
+  sum(r_tardivo$attivazioni_orarie) == sum(tardivo$increment),
+  identical(r_dopo$attivazioni_orarie, c(0, 60)),
+  !any(r_dopo$redistribuite))
+
 # Finestre sovrapposte producono una sola ripartizione per sensore.
 seconda <- make("2026-11-01 23:00:00", "2026-11-02 02:30:00") |>
   mutate(sensor_id = "S3", cds_name = "NC3")
