@@ -192,43 +192,95 @@ finestre_orarie_macchina <- dati |>
   )
 
 # Copia destinata esclusivamente ai grafici: dati, modelli e medie restano originali.
-# Ogni accumulo confermato da una disconnessione gateway viene ripartito
-# sulle ore trascorse tra due letture del sensore, indipendentemente
-# dalla classificazione di anomalia statistica (che e' un altro concetto).
+# Ripartisce le manovre nella copia grafica, usando finestre comuni
+# a tutti i sensori della macchina, anche se rilevate da un solo sensore.
 redistribuisci_manovre_grafico <- function(dati) {
   chiavi <- c("coupon", "gateway_id", "sensor_id", "cds_name", "sensor_description")
   base <- dati |>
     ungroup() |>
     group_by(across(all_of(chiavi))) |>
     arrange(timestamp, .by_group = TRUE) |>
-    mutate(.precedente = lag(timestamp)) |>
-    ungroup() |>
-    mutate(hour = floor_date(with_tz(timestamp, "Europe/Rome"), "hour")) |>
-    mutate(.spalma = gateway_disconnect_affected %in% TRUE &
-      is.finite(increment) & increment > 0 &
-      !is.na(.precedente) & timestamp > .precedente)
-  normali <- base |> filter(!.spalma) |>
-    transmute(coupon, cds_name, sensor_description,
-      hour = floor_date(with_tz(timestamp, "Europe/Rome"), "hour"),
+    mutate(
+      .lettura = as.numeric(timestamp),
+      .precedente = lag(.lettura),
+      hour = floor_date(with_tz(timestamp, "Europe/Rome"), "hour")
+    ) |>
+    ungroup()
+
+  # Unisce le finestre sovrapposte per spostare ogni incremento una sola volta.
+  finestre <- base |>
+    filter(gateway_disconnect_affected %in% TRUE, .lettura > .precedente) |>
+    distinct(coupon, .inizio = .precedente, .fine = .lettura) |>
+    group_by(coupon) |>
+    arrange(.inizio, .fine, .by_group = TRUE) |>
+    mutate(
+      .ultima_fine = cummax(.fine),
+      .finestra = cumsum(.inizio >= lag(.ultima_fine, default = -Inf))
+    ) |>
+    group_by(coupon, .finestra) |>
+    summarise(.inizio = first(.inizio), .fine = last(.ultima_fine), .groups = "drop") |>
+    select(-.finestra)
+
+  riprese <- finestre |>
+    transmute(
+      coupon,
+      .giorno_ripresa = as.Date(
+        as.POSIXct(.fine, origin = "1970-01-01", tz = "Europe/Rome"),
+        tz = "Europe/Rome"
+      ),
+      .inizio_ritardo = .inizio,
+      .fine_ritardo = .fine
+    )
+
+  # Include anche la prima lettura tardiva del sensore nel giorno della
+  # ripresa se il suo incremento copre ancora parte dell'interruzione.
+  base <- base |>
+    mutate(.giorno_lettura = as.Date(hour, tz = "Europe/Rome")) |>
+    left_join(
+      finestre,
+      by = join_by(coupon, .lettura > .inizio, .lettura <= .fine),
+      relationship = "many-to-one"
+    ) |>
+    left_join(
+      riprese,
+      by = join_by(
+        coupon, .giorno_lettura == .giorno_ripresa,
+        closest(.lettura > .fine_ritardo), .precedente < .fine_ritardo
+      ),
+      na_matches = "never",
+      relationship = "many-to-one"
+    ) |>
+    mutate(
+      .inizio = coalesce(.inizio, .inizio_ritardo),
+      .fine = coalesce(.fine, .fine_ritardo),
+      .spalma = !is.na(.fine) & is.finite(increment) & increment >= 0
+    )
+  normali <- base |>
+    filter(!.spalma) |>
+    transmute(coupon, cds_name, sensor_description, hour,
       attivazioni_orarie = increment, redistribuite = FALSE,
       gateway_disconnect_affected)
-  eventi <- base |> filter(.spalma)
+
+  eventi <- base |>
+    filter(.spalma) |>
+    group_by(coupon, cds_name, sensor_description, .inizio, .fine) |>
+    summarise(totale = sum(increment), .groups = "drop")
   quote <- lapply(seq_len(nrow(eventi)), function(i) {
     ev <- eventi[i, ]
-    inizio <- as.numeric(ev$.precedente)
-    fine <- as.numeric(ev$timestamp)
+    inizio <- ev$.inizio
+    fine <- ev$.fine
     ore <- seq(floor(inizio / 3600) * 3600,
       (ceiling(fine / 3600) - 1) * 3600, by = 3600)
     peso <- (pmin(ore + 3600, fine) - pmax(ore, inizio)) / (fine - inizio)
     tibble(coupon = ev$coupon, cds_name = ev$cds_name,
       sensor_description = ev$sensor_description,
       hour = as.POSIXct(ore, origin = "1970-01-01", tz = "Europe/Rome"),
-      attivazioni_orarie = ev$increment * peso,
+      attivazioni_orarie = ev$totale * peso,
       redistribuite = TRUE, gateway_disconnect_affected = TRUE)
   }) |> bind_rows()
-  # Solo nella copia grafica: evidenzia anche l'ora da cui si toglie l'accumulo.
+  # Evidenzia anche l'ora di ripresa, se coincide con un'ora esatta.
   origini <- eventi |> transmute(coupon, cds_name, sensor_description,
-    hour = floor_date(with_tz(timestamp, "Europe/Rome"), "hour"),
+    hour = floor_date(as.POSIXct(.fine, origin = "1970-01-01", tz = "Europe/Rome"), "hour"),
     attivazioni_orarie = 0, redistribuite = TRUE, gateway_disconnect_affected = TRUE)
   bind_rows(normali, quote, origini) |>
     mutate(day = as.Date(hour, tz = "Europe/Rome")) |>
@@ -244,8 +296,7 @@ dati_attivazioni_orarie_grafico <- redistribuisci_manovre_grafico(dati)
 
 nota_redistribuzione <- paste0(
   "<br/><b>Manovre redistribuite graficamente per interruzione della connessione.</b>",
-  "<br/>Accumulo classificato come anomalo nell’ora. ",
-  "La distribuzione temporale è stimata.")
+  "<br/>La distribuzione temporale è stimata per i componenti della macchina.")
 
 inizio_periodo_predefinito <- function(primo_giorno, ultimo_giorno) {
   # Lascia il primo giorno nello storico se esiste almeno un'altra data.

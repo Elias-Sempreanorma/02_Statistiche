@@ -78,11 +78,53 @@ progetti_componenti_b10d_san <- dbGetQuery(
   "SELECT * FROM public.progetti_componenti_b10d_san"
 )
 
+# Chiave tecnica del gateway: gateway.external_id = measurements.thing_id.
+gateway_info <- gateway |>
+  left_join(
+    machine |> select(id, coupon = external_id),
+    by = c("machine_id" = "id")
+  ) |>
+  transmute(
+    coupon,
+    gateway_id = external_id,
+    gateway_name = name
+  ) |>
+  distinct()
+
+# Recupero lo storico dei coupon indicati, separati da virgola.
+# Gli altri gateway continuano dalla normale finestra incrementale.
+backfill_coupons <- unique(trimws(
+  strsplit(Sys.getenv("SAN_BACKFILL_COUPON"), ",", fixed = TRUE)[[1]]
+))
+backfill_coupons <- backfill_coupons[nzchar(backfill_coupons)]
+measurement_time_filter <- "timestamp > $1"
+backfill_params <- list()
+
+if (length(backfill_coupons)) {
+  backfill_gateways <- gateway_info |>
+    filter(coupon %in% backfill_coupons, !is.na(gateway_id), nzchar(gateway_id)) |>
+    distinct(coupon, gateway_id)
+  missing_coupons <- setdiff(backfill_coupons, backfill_gateways$coupon)
+  if (length(missing_coupons)) {
+    stop("Nessun gateway trovato per i coupon: ", paste(missing_coupons, collapse = ", "))
+  }
+  backfill_gateway_ids <- unique(backfill_gateways$gateway_id)
+
+  measurement_time_filter <- paste(
+    "(timestamp > $1 OR (timestamp > $2 AND thing_id::text IN",
+    "(SELECT jsonb_array_elements_text($3::jsonb))))"
+  )
+  backfill_params <- list(
+    default_start,
+    as.character(jsonlite::toJSON(as.character(backfill_gateway_ids)))
+  )
+}
+
 # measurements: filtro nel DB e seleziono solo le colonne usate
 # (value_int, value_number, value_bool non venivano mai usate a valle: escluse)
 measurements <- dbGetQuery(
   con_iot,
-  "
+  paste0("
   WITH parsed AS (
     SELECT
       timestamp,
@@ -97,7 +139,7 @@ measurements <- dbGetQuery(
         ELSE NULL::jsonb
       END AS value_json
     FROM public.measurements
-    WHERE timestamp > $1
+    WHERE ", measurement_time_filter, "
       AND name <> 'SystemInfo'
   )
   SELECT
@@ -113,14 +155,14 @@ measurements <- dbGetQuery(
     NULLIF(value_json ->> 'offset', '')::double precision AS offset,
     NULLIF(value_json ->> 'lifetime', '')::double precision AS lifetime
   FROM parsed
-  ",
-  params = list(start_ts)
+  "),
+  params = c(list(start_ts), backfill_params)
 )
 
 # SystemInfo: tengo solo timestamp, gateway (thing_id) e uptime cumulativo.
 system_info_measurements <- dbGetQuery(
   con_iot,
-  "
+  paste0("
   WITH parsed AS (
     SELECT
       timestamp,
@@ -133,7 +175,7 @@ system_info_measurements <- dbGetQuery(
         ELSE NULL::jsonb
       END AS value_json
     FROM public.measurements
-    WHERE timestamp > $1
+    WHERE ", measurement_time_filter, "
       AND name = 'SystemInfo'
   )
   SELECT
@@ -141,8 +183,8 @@ system_info_measurements <- dbGetQuery(
     thing_id,
     NULLIF(value_json ->> 'uptime', '')::double precision AS uptime
   FROM parsed
-  ",
-  params = list(system_info_start_ts)
+  "),
+  params = c(list(system_info_start_ts), backfill_params)
 )
 
 # ---------------------------------------------------------------------------
@@ -154,19 +196,6 @@ machine <- machine |>
     machine_serial_number = str_match(machine_meta_data, '"MachineSerialNumber"\\s*:\\s*"([^"]*)"')[, 2],
     machine_name = str_match(machine_meta_data, '"Name"\\s*:\\s*"([^"]*)"')[, 2]
   )
-
-# Chiave tecnica del gateway: gateway.external_id = measurements.thing_id.
-gateway_info <- gateway |>
-  left_join(
-    machine |> select(id, coupon = external_id),
-    by = c("machine_id" = "id")
-  ) |>
-  transmute(
-    coupon,
-    gateway_id = external_id,
-    gateway_name = name
-  ) |>
-  distinct()
 
 # Serve solo per migrare raw_data.rds creato prima dell'introduzione di
 # gateway_id. Se il nome non e' univoco dentro il coupon, fermo l'ETL.
@@ -262,6 +291,22 @@ new_raw_data <- new_raw_data |>
   ) |>
   mutate(field = if_else(is.na(field) | trimws(field) == "", "(Non specificato)", field))
 
+if (length(backfill_coupons)) {
+  backfill_counts <- new_raw_data |>
+    filter(coupon %in% backfill_coupons) |>
+    count(coupon, name = "rows")
+  missing_coupons <- setdiff(backfill_coupons, backfill_counts$coupon)
+  if (length(missing_coupons)) {
+    stop("Nessuna misura associata ai componenti dei coupon: ",
+         paste(missing_coupons, collapse = ", "),
+         ". Verificare le misure IoT e la corrispondenza delle sigle nell'anagrafica.")
+  }
+  for (i in seq_len(nrow(backfill_counts))) {
+    message("Misure importate per ", backfill_counts$coupon[i],
+            " prima della deduplicazione: ", backfill_counts$rows[i])
+  }
+}
+
 # ---------------------------------------------------------------------------
 # Storico SystemInfo per singolo gateway
 # ---------------------------------------------------------------------------
@@ -321,7 +366,14 @@ if (!is.null(existing_raw_data)) {
 # Unisco allo storico (deduplicando l'overlap) e salvo
 # ---------------------------------------------------------------------------
 if (!is.null(existing_raw_data)) {
-  raw_data <- bind_rows(existing_raw_data, new_raw_data) |>
+  # Per i coupon ricaricati prevalgono le letture rilette con l'anagrafica
+  # attuale, anche quando la misura era gia' in archivio con una vecchia sigla.
+  refreshed_rows <- new_raw_data$coupon %in% backfill_coupons
+  raw_data <- bind_rows(
+    new_raw_data[refreshed_rows, ],
+    existing_raw_data,
+    new_raw_data[!refreshed_rows, ]
+  ) |>
     distinct(coupon, gateway_id, sensor_id, timestamp, .keep_all = TRUE)
 } else {
   raw_data <- new_raw_data
