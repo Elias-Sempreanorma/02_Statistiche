@@ -91,21 +91,24 @@ gateway_info <- gateway |>
   ) |>
   distinct()
 
-# Su richiesta, recupero lo storico dei gateway di un solo coupon.
+# Recupero lo storico dei coupon indicati, separati da virgola.
 # Gli altri gateway continuano dalla normale finestra incrementale.
-backfill_coupon <- trimws(Sys.getenv("SAN_BACKFILL_COUPON"))
+backfill_coupons <- unique(trimws(
+  strsplit(Sys.getenv("SAN_BACKFILL_COUPON"), ",", fixed = TRUE)[[1]]
+))
+backfill_coupons <- backfill_coupons[nzchar(backfill_coupons)]
 measurement_time_filter <- "timestamp > $1"
 backfill_params <- list()
 
-if (nzchar(backfill_coupon)) {
-  backfill_gateway_ids <- gateway_info |>
-    filter(coupon == backfill_coupon, !is.na(gateway_id), nzchar(gateway_id)) |>
-    distinct(gateway_id) |>
-    pull(gateway_id)
-
-  if (!length(backfill_gateway_ids)) {
-    stop("Nessun gateway trovato per il coupon ", backfill_coupon)
+if (length(backfill_coupons)) {
+  backfill_gateways <- gateway_info |>
+    filter(coupon %in% backfill_coupons, !is.na(gateway_id), nzchar(gateway_id)) |>
+    distinct(coupon, gateway_id)
+  missing_coupons <- setdiff(backfill_coupons, backfill_gateways$coupon)
+  if (length(missing_coupons)) {
+    stop("Nessun gateway trovato per i coupon: ", paste(missing_coupons, collapse = ", "))
   }
+  backfill_gateway_ids <- unique(backfill_gateways$gateway_id)
 
   measurement_time_filter <- paste(
     "(timestamp > $1 OR (timestamp > $2 AND thing_id::text IN",
@@ -288,13 +291,20 @@ new_raw_data <- new_raw_data |>
   ) |>
   mutate(field = if_else(is.na(field) | trimws(field) == "", "(Non specificato)", field))
 
-if (nzchar(backfill_coupon)) {
-  backfill_rows <- sum(new_raw_data$coupon == backfill_coupon, na.rm = TRUE)
-  if (backfill_rows == 0L) {
-    stop("Nessuna misura associata ai componenti del coupon ", backfill_coupon,
+if (length(backfill_coupons)) {
+  backfill_counts <- new_raw_data |>
+    filter(coupon %in% backfill_coupons) |>
+    count(coupon, name = "rows")
+  missing_coupons <- setdiff(backfill_coupons, backfill_counts$coupon)
+  if (length(missing_coupons)) {
+    stop("Nessuna misura associata ai componenti dei coupon: ",
+         paste(missing_coupons, collapse = ", "),
          ". Verificare le misure IoT e la corrispondenza delle sigle nell'anagrafica.")
   }
-  message("Misure importate per ", backfill_coupon, " prima della deduplicazione: ", backfill_rows)
+  for (i in seq_len(nrow(backfill_counts))) {
+    message("Misure importate per ", backfill_counts$coupon[i],
+            " prima della deduplicazione: ", backfill_counts$rows[i])
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -356,7 +366,14 @@ if (!is.null(existing_raw_data)) {
 # Unisco allo storico (deduplicando l'overlap) e salvo
 # ---------------------------------------------------------------------------
 if (!is.null(existing_raw_data)) {
-  raw_data <- bind_rows(existing_raw_data, new_raw_data) |>
+  # Per i coupon ricaricati prevalgono le letture rilette con l'anagrafica
+  # attuale, anche quando la misura era gia' in archivio con una vecchia sigla.
+  refreshed_rows <- new_raw_data$coupon %in% backfill_coupons
+  raw_data <- bind_rows(
+    new_raw_data[refreshed_rows, ],
+    existing_raw_data,
+    new_raw_data[!refreshed_rows, ]
+  ) |>
     distinct(coupon, gateway_id, sensor_id, timestamp, .keep_all = TRUE)
 } else {
   raw_data <- new_raw_data

@@ -188,15 +188,15 @@ mappa_sensori <- bind_rows(
     x = c(556, 266, 274, 359, 436, 511, 596),
     y = c(259, 433, 525, 500, 469, 441, 409)
   ),
-  # FCT2 nei dati corrisponde alla sigla FTC2 nello schema.
+  # Le sigle FCT1–FCT4 nello schema corrispondono a FTC1–FTC4 nei dati.
   data.frame(
-    coupon = "LIN-SEMP-1356-9559-9218-0953-233", image_width = 913, image_height = 385,
+    coupon = "LIN-SEMP-1356-9559-9218-0953-233", image_width = 1455, image_height = 580,
     cds_name = c(
-      "PE1", "MF1", "FCM1", "FCM2", "FCM3", "FTC1", "FTC2", "FTC3",
-      "SC1", "SC2", "SC3", "SC4"
+      "PE1", "FCM1", "FCM2", "FCM3", "FTC1", "FTC2", "FTC3",
+      "SC1", "SC2", "SC0", "FTC NEW", "RE NEW", "UP1", "FTC4"
     ),
-    x = c(475, 735, 65, 326, 380, 112, 223, 615, 734, 833, 832, 734),
-    y = c(149, 257, 76, 184, 219, 280, 186, 231, 234, 233, 168, 166)
+    x = c(437, 310, 470, 520, 146, 260, 675, 945, 1422, 59, 574, 539, 590, 867),
+    y = c(243, 199, 270, 192, 57, 361, 234, 113, 216, 178, 222, 208, 288, 234)
   )
 ) |>
   mutate(
