@@ -18,7 +18,8 @@ immagini_macchine <- data.frame(
     "LIN-SEMP-3357-9670-4875-9907-093",
     "LIN-SEMP-3167-2891-4825-4255-052",
     "LIN-SEMP-0831-2914-0355-6989-227",
-    "PRE-SEMP-7228-2764-5143-0240-054"
+    "PRE-SEMP-7228-2764-5143-0240-054",
+    "LIN-SEMP-1356-9559-9218-0953-233"
   ),
   file_name = c(
     "Giacomini_G1_A3020.png",
@@ -33,7 +34,8 @@ immagini_macchine <- data.frame(
     "Giacomini_G3_ST21.png",
     "Calpeda_Linea_L4.png",
     "Zorzetto_Trafila_3.png",
-    "Data_Rasatrice_0922.png"
+    "Data_Rasatrice_0922.png",
+    "Zorzetto_Bobinatrice_2.png"
   ),
   stringsAsFactors = FALSE
 )
@@ -185,6 +187,16 @@ mappa_sensori <- bind_rows(
     cds_name = c("MB1", "FCM1", "FCM2", "FCM3", "FCM4", "FCM5", "FCM6"),
     x = c(556, 266, 274, 359, 436, 511, 596),
     y = c(259, 433, 525, 500, 469, 441, 409)
+  ),
+  # FCT2 nei dati corrisponde alla sigla FTC2 nello schema.
+  data.frame(
+    coupon = "LIN-SEMP-1356-9559-9218-0953-233", image_width = 913, image_height = 385,
+    cds_name = c(
+      "PE1", "MF1", "FCM1", "FCM2", "FCM3", "FTC1", "FCT2", "FTC3",
+      "SC1", "SC2", "SC3", "SC4"
+    ),
+    x = c(475, 735, 65, 326, 380, 112, 223, 615, 734, 833, 832, 734),
+    y = c(149, 257, 76, 184, 219, 280, 186, 231, 234, 233, 168, 166)
   )
 ) |>
   mutate(
