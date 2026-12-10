@@ -170,17 +170,25 @@ mappa_sensori <- bind_rows(
     x = c(235, 284, 259, 269, 337, 347),
     y = c(230, 230, 124, 124, 144, 144)
   ),
-  # Trafila 3: solo componenti identificabili nel disegno.
-  # FTC1, FTC2 e FTC3 sono ancorati alle rispettive scritte.
+  # Trafila 3: FCT1–FCT4 nello schema corrispondono a FTC1–FTC4 nei dati.
   data.frame(
     coupon = "LIN-SEMP-0831-2914-0355-6989-227",
-    image_width = 945, image_height = 370,
+    image_width = 1455, image_height = 580,
     cds_name = c(
       "FTC1", "FCM5", "SC1", "SC2", "PE1", "PE2", "FTC2", "FTC3",
-      "FCM3", "FCM4", "RE1", "RE2", "RE5", "RE4", "RE7"
+      "FCM3", "FCM4", "RE1", "RE2", "RE5", "RE4", "RE7",
+      "SC0", "FTC NEW", "RE NEW", "UP1", "FTC4"
     ),
-    x = c(80, 289, 609, 923, 272, 473, 173, 428, 326, 286, 150, 161, 512, 385, 932),
-    y = c(17, 70, 64, 131, 148, 150, 230, 152, 115, 100, 21, 177, 148, 148, 119)
+    x = c(
+      146, 462, 945, 1422, 437, 741, 260, 675,
+      520, 458, 253, 268, 800, 608, 1435,
+      59, 574, 539, 590, 867
+    ),
+    y = c(
+      57, 124, 113, 216, 243, 245, 361, 234,
+      192, 170, 50, 286, 242, 242, 198,
+      178, 222, 208, 288, 234
+    )
   ),
   data.frame(
     coupon = "PRE-SEMP-7228-2764-5143-0240-054", image_width = 877, image_height = 645,
@@ -188,15 +196,15 @@ mappa_sensori <- bind_rows(
     x = c(556, 266, 274, 359, 436, 511, 596),
     y = c(259, 433, 525, 500, 469, 441, 409)
   ),
-  # Le sigle FCT1–FCT4 nello schema corrispondono a FTC1–FTC4 nei dati.
+  # FCT2 nei dati corrisponde alla sigla FTC2 nello schema.
   data.frame(
-    coupon = "LIN-SEMP-1356-9559-9218-0953-233", image_width = 1455, image_height = 580,
+    coupon = "LIN-SEMP-1356-9559-9218-0953-233", image_width = 913, image_height = 385,
     cds_name = c(
-      "PE1", "FCM1", "FCM2", "FCM3", "FTC1", "FTC2", "FTC3",
-      "SC1", "SC2", "SC0", "FTC NEW", "RE NEW", "UP1", "FTC4"
+      "PE1", "MF1", "FCM1", "FCM2", "FCM3", "FTC1", "FTC2", "FTC3",
+      "SC1", "SC2", "SC3", "SC4"
     ),
-    x = c(437, 310, 470, 520, 146, 260, 675, 945, 1422, 59, 574, 539, 590, 867),
-    y = c(243, 199, 270, 192, 57, 361, 234, 113, 216, 178, 222, 208, 288, 234)
+    x = c(475, 735, 65, 326, 380, 112, 223, 615, 734, 833, 832, 734),
+    y = c(149, 257, 76, 184, 219, 280, 186, 231, 234, 233, 168, 166)
   )
 ) |>
   mutate(
