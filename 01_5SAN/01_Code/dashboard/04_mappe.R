@@ -177,7 +177,7 @@ mappa_sensori <- bind_rows(
     cds_name = c(
       "FTC1", "FCM5", "SC1", "SC2", "PE1", "PE2", "FTC2", "FTC3",
       "FCM3", "FCM4", "RE1", "RE2", "RE5", "RE4", "RE7",
-      "SC0", "FTC NEW", "RE NEW", "UP1", "FTC4", "RE6"
+      "SC0", "FTC NEW", "RE new", "UP1", "FTC4", "RE6"
     ),
     x = c(
       146, 462, 945, 1422, 437, 741, 260, 675,

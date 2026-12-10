@@ -80,10 +80,10 @@ progetti_componenti_b10d_san <- dbGetQuery(
 
 # Equivalenze tra le sigle dell'app e dell'anagrafica per la Trafila 3.
 coupon_trafila_3 <- "LIN-SEMP-0831-2914-0355-6989-227"
-sigle_trafila_3 <- c("RE6", "RE NEW", "FTC4", "UP1")
+sigle_trafila_3 <- c("RE6", "RE new", "FTC4", "UP1")
 normalizza_sigle_trafila_3 <- function(sigla) {
   chiave <- str_remove_all(str_to_upper(str_squish(sigla)), " ")
-  posizione <- match(chiave, str_remove_all(sigle_trafila_3, " "))
+  posizione <- match(chiave, str_remove_all(str_to_upper(sigle_trafila_3), " "))
   coalesce(sigle_trafila_3[posizione], sigla)
 }
 
@@ -343,7 +343,7 @@ if (coupon_trafila_3 %in% backfill_coupons) {
 if (identical(Sys.getenv("SAN_REALIGN_ZORZETTO_SENSORS"), "1")) {
   bobinatrice_2 <- "LIN-SEMP-1356-9559-9218-0953-233"
   trafila_3 <- "LIN-SEMP-0831-2914-0355-6989-227"
-  sensori_trasferiti <- c("SC0", "FTC NEW", "RE NEW", "UP1", "FTC4")
+  sensori_trasferiti <- c("SC0", "FTC NEW", "RE new", "UP1", "FTC4")
 
   if (!all(c(bobinatrice_2, trafila_3) %in% backfill_coupons)) {
     stop("Per riallineare i sensori Zorzetto ricaricare Bobinatrice 2 e Trafila 3 insieme.")
@@ -352,7 +352,9 @@ if (identical(Sys.getenv("SAN_REALIGN_ZORZETTO_SENSORS"), "1")) {
   ancora_in_bobinatrice <- union(
     progetti_componenti_b10d_san$cds[progetti_componenti_b10d_san$coupon %in% bobinatrice_2],
     gateway_lookup$sensor_name[gateway_lookup$coupon %in% bobinatrice_2]
-  ) |> intersect(sensori_trasferiti)
+  ) |>
+    normalizza_sigle_trafila_3() |>
+    intersect(sensori_trasferiti)
   if (length(ancora_in_bobinatrice)) {
     stop("Sensori ancora associati alla Bobinatrice 2 in anagrafica: ",
          paste(ancora_in_bobinatrice, collapse = ", "))
@@ -367,7 +369,7 @@ if (identical(Sys.getenv("SAN_REALIGN_ZORZETTO_SENSORS"), "1")) {
 
   if (!is.null(existing_raw_data)) {
     righe_errate <- existing_raw_data$coupon %in% bobinatrice_2 &
-      existing_raw_data$cds_name %in% sensori_trasferiti
+      normalizza_sigle_trafila_3(existing_raw_data$cds_name) %in% sensori_trasferiti
     message("Righe storiche attribuite per errore alla Bobinatrice 2: ", sum(righe_errate))
     existing_raw_data <- existing_raw_data[!righe_errate, ]
   }
