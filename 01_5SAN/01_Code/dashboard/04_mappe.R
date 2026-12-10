@@ -170,14 +170,14 @@ mappa_sensori <- bind_rows(
     x = c(235, 284, 259, 269, 337, 347),
     y = c(230, 230, 124, 124, 144, 144)
   ),
-  # Trafila 3: FCT1–FCT4 nello schema corrispondono a FTC1–FTC4 nei dati.
+  # Trafila 3: FCT1–FCT4 nello schema corrispondono a FTC1–FTC4 nei dati; UP1 a PED UP.
   data.frame(
     coupon = "LIN-SEMP-0831-2914-0355-6989-227",
     image_width = 1455, image_height = 580,
     cds_name = c(
       "FTC1", "FCM5", "SC1", "SC2", "PE1", "PE2", "FTC2", "FTC3",
       "FCM3", "FCM4", "RE1", "RE2", "RE5", "RE4", "RE7",
-      "SC0", "FTC NEW", "RE new", "UP1", "FTC4", "RE6"
+      "SC0", "FTC NEW", "RE new", "PED UP", "FTC4", "RE6"
     ),
     x = c(
       146, 462, 945, 1422, 437, 741, 260, 675,

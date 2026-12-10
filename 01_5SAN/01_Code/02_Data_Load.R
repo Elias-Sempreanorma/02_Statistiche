@@ -80,10 +80,13 @@ progetti_componenti_b10d_san <- dbGetQuery(
 
 # Equivalenze tra le sigle dell'app e dell'anagrafica per la Trafila 3.
 coupon_trafila_3 <- "LIN-SEMP-0831-2914-0355-6989-227"
-sigle_trafila_3 <- c("RE6", "RE new", "FTC4", "UP1")
+sigle_trafila_3 <- c("RE6", "RE new", "FTC4", "PED UP")
+chiave_sigla <- function(sigla) str_remove_all(str_to_upper(str_squish(sigla)), " ")
+
 normalizza_sigle_trafila_3 <- function(sigla) {
-  chiave <- str_remove_all(str_to_upper(str_squish(sigla)), " ")
-  posizione <- match(chiave, str_remove_all(str_to_upper(sigle_trafila_3), " "))
+  chiave <- chiave_sigla(sigla)
+  chiave[chiave %in% "UP1"] <- "PEDUP"
+  posizione <- match(chiave, chiave_sigla(sigle_trafila_3))
   coalesce(sigle_trafila_3[posizione], sigla)
 }
 
@@ -323,19 +326,22 @@ if (length(backfill_coupons)) {
 }
 
 if (coupon_trafila_3 %in% backfill_coupons) {
+  # Mostra in quale passaggio ciascuna sigla entra (o si perde) nel backfill.
+  lookup_trafila_3 <- gateway_lookup |> filter(coupon == coupon_trafila_3)
+  misure_trafila_3 <- new_data |> filter(coupon == coupon_trafila_3)
   censiti <- progetti_componenti_b10d_san$cds[
     progetti_componenti_b10d_san$coupon %in% coupon_trafila_3
   ]
   importati <- new_raw_data$cds_name[new_raw_data$coupon %in% coupon_trafila_3]
-  mancanti_in_anagrafica <- setdiff(sigle_trafila_3, censiti)
-  senza_misure <- setdiff(intersect(sigle_trafila_3, censiti), importati)
-  if (length(mancanti_in_anagrafica)) {
-    message("Trafila 3, sigle mancanti nell'anagrafica componenti: ",
-            paste(mancanti_in_anagrafica, collapse = ", "))
-  }
-  if (length(senza_misure)) {
-    message("Trafila 3, sigle censite senza misure abbinabili: ",
-            paste(senza_misure, collapse = ", "))
+  for (sigla in sigle_trafila_3) {
+    id_app <- lookup_trafila_3$sensor_id[which(lookup_trafila_3$sensor_name == sigla)]
+    message(
+      "Trafila 3 / ", sigla,
+      " | sensori app: ", n_distinct(id_app, na.rm = TRUE),
+      " | in anagrafica componenti: ", if (sigla %in% censiti) "si" else "no",
+      " | misure IoT abbinate: ", sum(misure_trafila_3$sensor_name %in% sigla),
+      " | righe importate: ", sum(importati %in% sigla)
+    )
   }
 }
 
@@ -344,6 +350,7 @@ if (identical(Sys.getenv("SAN_REALIGN_ZORZETTO_SENSORS"), "1")) {
   bobinatrice_2 <- "LIN-SEMP-1356-9559-9218-0953-233"
   trafila_3 <- "LIN-SEMP-0831-2914-0355-6989-227"
   sensori_trasferiti <- c("SC0", "FTC NEW", "RE new", "UP1", "FTC4")
+  vecchie_sigle <- chiave_sigla(sensori_trasferiti)
 
   if (!all(c(bobinatrice_2, trafila_3) %in% backfill_coupons)) {
     stop("Per riallineare i sensori Zorzetto ricaricare Bobinatrice 2 e Trafila 3 insieme.")
@@ -353,15 +360,15 @@ if (identical(Sys.getenv("SAN_REALIGN_ZORZETTO_SENSORS"), "1")) {
     progetti_componenti_b10d_san$cds[progetti_componenti_b10d_san$coupon %in% bobinatrice_2],
     gateway_lookup$sensor_name[gateway_lookup$coupon %in% bobinatrice_2]
   ) |>
-    normalizza_sigle_trafila_3() |>
-    intersect(sensori_trasferiti)
+    chiave_sigla() |>
+    intersect(vecchie_sigle)
   if (length(ancora_in_bobinatrice)) {
     stop("Sensori ancora associati alla Bobinatrice 2 in anagrafica: ",
          paste(ancora_in_bobinatrice, collapse = ", "))
   }
 
   recuperati <- new_raw_data$cds_name[new_raw_data$coupon %in% trafila_3]
-  mancanti <- setdiff(sensori_trasferiti, recuperati)
+  mancanti <- setdiff(normalizza_sigle_trafila_3(sensori_trasferiti), recuperati)
   if (length(mancanti)) {
     stop("Nessuna misura recuperata per i sensori della Trafila 3: ",
          paste(mancanti, collapse = ", "))
@@ -369,7 +376,7 @@ if (identical(Sys.getenv("SAN_REALIGN_ZORZETTO_SENSORS"), "1")) {
 
   if (!is.null(existing_raw_data)) {
     righe_errate <- existing_raw_data$coupon %in% bobinatrice_2 &
-      normalizza_sigle_trafila_3(existing_raw_data$cds_name) %in% sensori_trasferiti
+      chiave_sigla(existing_raw_data$cds_name) %in% vecchie_sigle
     message("Righe storiche attribuite per errore alla Bobinatrice 2: ", sum(righe_errate))
     existing_raw_data <- existing_raw_data[!righe_errate, ]
   }
