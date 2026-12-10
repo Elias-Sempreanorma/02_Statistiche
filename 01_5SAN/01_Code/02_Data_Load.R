@@ -78,6 +78,18 @@ progetti_componenti_b10d_san <- dbGetQuery(
   "SELECT * FROM public.progetti_componenti_b10d_san"
 )
 
+# Equivalenze tra le sigle dell'app e dell'anagrafica per la Trafila 3.
+coupon_trafila_3 <- "LIN-SEMP-0831-2914-0355-6989-227"
+sigle_trafila_3 <- c("RE6", "RE NEW", "FTC4", "UP1")
+normalizza_sigle_trafila_3 <- function(sigla) {
+  chiave <- str_remove_all(str_to_upper(str_squish(sigla)), " ")
+  posizione <- match(chiave, str_remove_all(sigle_trafila_3, " "))
+  coalesce(sigle_trafila_3[posizione], sigla)
+}
+
+progetti_componenti_b10d_san <- progetti_componenti_b10d_san |>
+  mutate(cds = if_else(coupon %in% coupon_trafila_3, normalizza_sigle_trafila_3(cds), cds))
+
 # Chiave tecnica del gateway: gateway.external_id = measurements.thing_id.
 gateway_info <- gateway |>
   left_join(
@@ -253,7 +265,10 @@ gateway_lookup <- gateway |>
     by = c("machine_id" = "id")
   ) |>
   select(coupon, gateway_name = name, gateway_description = description, gateway_id = external_id,
-         machine_serial_number, machine_name, sensor_name, sensor_description, sensor_type, sensor_id)
+         machine_serial_number, machine_name, sensor_name, sensor_description, sensor_type, sensor_id) |>
+  mutate(sensor_name = if_else(
+    coupon %in% coupon_trafila_3, normalizza_sigle_trafila_3(sensor_name), sensor_name
+  ))
 
 new_data <- measurements |>
   rename(
@@ -304,6 +319,23 @@ if (length(backfill_coupons)) {
   for (i in seq_len(nrow(backfill_counts))) {
     message("Misure importate per ", backfill_counts$coupon[i],
             " prima della deduplicazione: ", backfill_counts$rows[i])
+  }
+}
+
+if (coupon_trafila_3 %in% backfill_coupons) {
+  censiti <- progetti_componenti_b10d_san$cds[
+    progetti_componenti_b10d_san$coupon %in% coupon_trafila_3
+  ]
+  importati <- new_raw_data$cds_name[new_raw_data$coupon %in% coupon_trafila_3]
+  mancanti_in_anagrafica <- setdiff(sigle_trafila_3, censiti)
+  senza_misure <- setdiff(intersect(sigle_trafila_3, censiti), importati)
+  if (length(mancanti_in_anagrafica)) {
+    message("Trafila 3, sigle mancanti nell'anagrafica componenti: ",
+            paste(mancanti_in_anagrafica, collapse = ", "))
+  }
+  if (length(senza_misure)) {
+    message("Trafila 3, sigle censite senza misure abbinabili: ",
+            paste(senza_misure, collapse = ", "))
   }
 }
 
@@ -400,6 +432,11 @@ if (!is.null(existing_raw_data)) {
 # Unisco allo storico (deduplicando l'overlap) e salvo
 # ---------------------------------------------------------------------------
 if (!is.null(existing_raw_data)) {
+  existing_raw_data <- existing_raw_data |>
+    mutate(cds_name = if_else(
+      coupon %in% coupon_trafila_3, normalizza_sigle_trafila_3(cds_name), cds_name
+    ))
+
   # Per i coupon ricaricati prevalgono le letture rilette con l'anagrafica
   # attuale, anche quando la misura era gia' in archivio con una vecchia sigla.
   refreshed_rows <- new_raw_data$coupon %in% backfill_coupons
