@@ -307,6 +307,40 @@ if (length(backfill_coupons)) {
   }
 }
 
+# Riallineamento una tantum dopo la correzione delle anagrafiche di Zorzetto.
+if (identical(Sys.getenv("SAN_REALIGN_ZORZETTO_SENSORS"), "1")) {
+  bobinatrice_2 <- "LIN-SEMP-1356-9559-9218-0953-233"
+  trafila_3 <- "LIN-SEMP-0831-2914-0355-6989-227"
+  sensori_trasferiti <- c("SC0", "FTC NEW", "RE NEW", "UP1", "FTC4")
+
+  if (!all(c(bobinatrice_2, trafila_3) %in% backfill_coupons)) {
+    stop("Per riallineare i sensori Zorzetto ricaricare Bobinatrice 2 e Trafila 3 insieme.")
+  }
+
+  ancora_in_bobinatrice <- union(
+    progetti_componenti_b10d_san$cds[progetti_componenti_b10d_san$coupon %in% bobinatrice_2],
+    gateway_lookup$sensor_name[gateway_lookup$coupon %in% bobinatrice_2]
+  ) |> intersect(sensori_trasferiti)
+  if (length(ancora_in_bobinatrice)) {
+    stop("Sensori ancora associati alla Bobinatrice 2 in anagrafica: ",
+         paste(ancora_in_bobinatrice, collapse = ", "))
+  }
+
+  recuperati <- new_raw_data$cds_name[new_raw_data$coupon %in% trafila_3]
+  mancanti <- setdiff(sensori_trasferiti, recuperati)
+  if (length(mancanti)) {
+    stop("Nessuna misura recuperata per i sensori della Trafila 3: ",
+         paste(mancanti, collapse = ", "))
+  }
+
+  if (!is.null(existing_raw_data)) {
+    righe_errate <- existing_raw_data$coupon %in% bobinatrice_2 &
+      existing_raw_data$cds_name %in% sensori_trasferiti
+    message("Righe storiche attribuite per errore alla Bobinatrice 2: ", sum(righe_errate))
+    existing_raw_data <- existing_raw_data[!righe_errate, ]
+  }
+}
+
 # ---------------------------------------------------------------------------
 # Storico SystemInfo per singolo gateway
 # ---------------------------------------------------------------------------
